@@ -1,0 +1,981 @@
+/**
+ * The page viewer: continuous scrolling pages, lazy pdf.js rendering, text layer, feature page
+ * layers, object rendering, selection, move/resize handles and tool dispatch.
+ *
+ * Coordinates: see core/types.ts. `clientToPage` converts mouse positions to page coordinates,
+ * accounting for zoom and the user's page rotation.
+ */
+import type { App } from '../core/app';
+import { Emitter } from '../core/events';
+import { getPdfPage, pdfjs } from '../core/pdf';
+import type { Handle, MenuItem, ObjectType, RenderCtx, ToolEvent } from '../core/registry';
+import { moveObjPoints } from '../core/store';
+import type { Obj, Page, Rect } from '../core/types';
+import { contextMenu, h } from '../core/ui';
+import { clamp, debounce, rectFromPoints, rectsIntersect, throttleRaf, unionRects } from '../core/util';
+
+export interface PageView {
+  id: string;
+  page: Page;
+  /** Outer box (rotated size). */
+  el: HTMLElement;
+  /** Unrotated page box; CSS-rotated inside `el`. All layers live here. */
+  inner: HTMLElement;
+  canvas: HTMLCanvasElement;
+  textLayer: HTMLElement;
+  objLayer: HTMLElement;
+  layers: Map<string, HTMLElement>;
+  /** Current CSS px per point. */
+  scale: number;
+  visible: boolean;
+  renderedScale: number;
+  textScale: number;
+  renderCtl: AbortController | null;
+  layerScale: number;
+}
+
+export interface ViewerEvents {
+  page: string;
+  scale: number;
+  rendered: string;
+  layout: void;
+}
+
+const GAP = 16;
+const PAD = 24;
+const MAX_CANVAS_PIXELS = 16_777_216;
+
+/** Scale point-based geometry of an object from one box to another. */
+export function scaleObjGeometry(o: Obj, from: Rect, to: Rect) {
+  const sx = from.w ? to.w / from.w : 1;
+  const sy = from.h ? to.h / from.h : 1;
+  const map = (p: number[]) => [to.x + (p[0] - from.x) * sx, to.y + (p[1] - from.y) * sy, ...p.slice(2)];
+  if (Array.isArray(o.points)) o.points = o.points.map(map);
+  if (Array.isArray(o.strokes)) o.strokes = o.strokes.map((s: number[][]) => s.map(map));
+  if (Array.isArray(o.rects)) o.rects = o.rects.map((r: Rect) => ({ x: to.x + (r.x - from.x) * sx, y: to.y + (r.y - from.y) * sy, w: r.w * sx, h: r.h * sy }));
+  o.x = to.x;
+  o.y = to.y;
+  o.w = to.w;
+  o.h = to.h;
+}
+
+export class Viewer extends Emitter<ViewerEvents> {
+  readonly el: HTMLElement;
+  readonly pagesEl: HTMLElement;
+  views = new Map<string, PageView>();
+  scale = 1;
+  zoomMode: 'fit-width' | 'fit-page' | 'custom' = 'fit-width';
+  currentPageId: string | null = null;
+  private io: IntersectionObserver;
+  private renderQueueRunning = false;
+  private editor: { commit(): void } | null = null;
+  private lastDown: { id: string; t: number; x: number; y: number } | null = null;
+  private dragging = false;
+
+  constructor(private app: App) {
+    super();
+    this.pagesEl = h('div', { class: 'pv-pages' });
+    this.el = h('div', { class: 'viewer', tabIndex: -1 }, this.pagesEl);
+    this.io = new IntersectionObserver((entries) => this.onIntersect(entries), { root: this.el, rootMargin: '1200px 0px' });
+
+    const st = app.store;
+    st.on('doc', () => {
+      this.zoomMode = 'fit-width';
+      this.rebuild();
+      this.el.scrollTop = 0;
+    });
+    st.on('change', (c) => {
+      if (c.structure) this.rebuild();
+      else if (c.pages === 'all') this.views.forEach((pv) => this.refreshObjects(pv.id));
+      else if (c.pages) c.pages.forEach((id) => this.refreshObjects(id));
+      if (c.meta && !c.live) this.refreshLayers();
+    });
+    st.on('selection', () => this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id)));
+    app.on('tool', () => this.updateToolClass());
+
+    new ResizeObserver(debounce(() => this.layout(), 60)).observe(this.el);
+    this.el.addEventListener('scroll', throttleRaf(() => this.updateCurrentPage()), { passive: true });
+    this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.pagesEl.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    this.pagesEl.addEventListener('pointermove', (e) => this.onHover(e));
+    this.pagesEl.addEventListener('contextmenu', (e) => this.onContextMenu(e));
+    this.el.addEventListener('pointerdown', (e) => {
+      if (e.target === this.el || e.target === this.pagesEl) {
+        this.commitEdits();
+        this.app.store.clearSelection();
+      }
+    });
+    this.updateToolClass();
+  }
+
+  // ------------------------------------------------------------------ structure & layout
+
+  /** Recreate page views to match the store (reuses views of unchanged pages). */
+  rebuild() {
+    const pages = this.app.store.pages;
+    const anchor = this.currentPageId;
+    const keep = new Set(pages.map((p) => p.id));
+    for (const [id, pv] of this.views) {
+      if (!keep.has(id)) {
+        this.destroyView(pv);
+        this.views.delete(id);
+      }
+    }
+    const frag = document.createDocumentFragment();
+    for (const page of pages) {
+      let pv = this.views.get(page.id);
+      if (!pv) {
+        pv = this.createView(page);
+        this.views.set(page.id, pv);
+      } else if (pv.page !== page) {
+        const rotChanged = pv.page.rotate !== page.rotate;
+        pv.page = page;
+        if (rotChanged) pv.renderedScale = pv.renderedScale; // rotation is CSS only
+      }
+      frag.append(pv.el);
+    }
+    this.pagesEl.replaceChildren(frag);
+    this.layout();
+    if (anchor && this.views.has(anchor)) this.goToPage(anchor, { instant: true });
+    this.updateCurrentPage();
+  }
+
+  private createView(page: Page): PageView {
+    const canvas = h('canvas', { class: 'pv-canvas' });
+    const textLayer = h('div', { class: 'textLayer pv-text' });
+    const objLayer = h('div', { class: 'pv-objs' });
+    const inner = h('div', { class: 'pv-inner' }, canvas, textLayer, objLayer);
+    const el = h('div', { class: 'pv', dataset: { pageId: page.id } }, inner);
+    const pv: PageView = { id: page.id, page, el, inner, canvas, textLayer, objLayer, layers: new Map(), scale: this.scale, visible: false, renderedScale: 0, textScale: 0, renderCtl: null, layerScale: 0 };
+    textLayer.style.zIndex = '20';
+    objLayer.style.zIndex = '40';
+    for (const layer of this.app.registry.pageLayers) {
+      const lel = h('div', { class: `pv-layer pv-layer-${layer.id}`, style: `z-index:${layer.z};pointer-events:${layer.interactive ? 'auto' : 'none'}` });
+      pv.layers.set(layer.id, lel);
+      inner.append(lel);
+    }
+    textLayer.addEventListener('pointerdown', () => textLayer.classList.add('selecting'));
+    document.addEventListener('pointerup', () => textLayer.classList.remove('selecting'));
+    this.io.observe(el);
+    return pv;
+  }
+
+  private destroyView(pv: PageView) {
+    this.io.unobserve(pv.el);
+    pv.renderCtl?.abort();
+    for (const layer of this.app.registry.pageLayers) {
+      const lel = pv.layers.get(layer.id);
+      if (lel) layer.destroy?.(lel, pv);
+    }
+    pv.canvas.width = pv.canvas.height = 0;
+    pv.el.remove();
+  }
+
+  /** Displayed (rotated) size of a page at scale 1. */
+  displaySize(page: Page) {
+    const r = page.rotate % 180 !== 0;
+    return { w: r ? page.h : page.w, h: r ? page.w : page.h };
+  }
+
+  private computeScale() {
+    const pages = this.app.store.pages;
+    if (!pages.length) return 1;
+    const availW = Math.max(100, this.el.clientWidth - PAD * 2);
+    const availH = Math.max(100, this.el.clientHeight - PAD * 2);
+    if (this.zoomMode === 'custom') return this.scale;
+    if (this.zoomMode === 'fit-page') {
+      const cur = (this.currentPageId && this.app.store.page(this.currentPageId)) || pages[0];
+      const d = this.displaySize(cur);
+      return clamp(Math.min(availW / d.w, availH / d.h), 0.1, 8);
+    }
+    const maxW = Math.max(...pages.map((p) => this.displaySize(p).w));
+    return clamp(Math.min(availW / maxW, 2), 0.1, 8);
+  }
+
+  /** Apply the current scale to every page view. */
+  layout() {
+    if (!this.app.store.isOpen) {
+      this.pagesEl.replaceChildren();
+      return;
+    }
+    const next = this.computeScale();
+    const changed = Math.abs(next - this.scale) > 1e-4;
+    this.scale = next;
+    for (const pv of this.views.values()) this.sizeView(pv);
+    if (changed) this.emit('scale', this.scale);
+    this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id));
+    this.refreshLayers();
+    this.scheduleRender();
+    this.emit('layout');
+  }
+
+  private sizeView(pv: PageView) {
+    const s = this.scale;
+    const { page } = pv;
+    const W = page.w * s, H = page.h * s;
+    const d = this.displaySize(page);
+    pv.scale = s;
+    pv.el.style.width = `${d.w * s}px`;
+    pv.el.style.height = `${d.h * s}px`;
+    pv.el.style.marginBottom = `${GAP}px`;
+    const st = pv.inner.style;
+    st.width = `${W}px`;
+    st.height = `${H}px`;
+    st.setProperty('--scale-factor', String(s));
+    st.setProperty('--total-scale-factor', String(s));
+    st.setProperty('--user-unit', '1');
+    st.setProperty('--scale-round-x', '1px');
+    st.setProperty('--scale-round-y', '1px');
+    const tf: Record<number, string> = { 0: 'none', 90: `rotate(90deg) translate(0, -${H}px)`, 180: `rotate(180deg) translate(-${W}px, -${H}px)`, 270: `rotate(270deg) translate(-${W}px, 0)` };
+    st.transform = tf[page.rotate] || 'none';
+  }
+
+  // ------------------------------------------------------------------ rendering
+
+  private onIntersect(entries: IntersectionObserverEntry[]) {
+    for (const e of entries) {
+      const id = (e.target as HTMLElement).dataset.pageId!;
+      const pv = this.views.get(id);
+      if (!pv) continue;
+      pv.visible = e.isIntersecting;
+      if (pv.visible) {
+        this.refreshObjects(pv.id);
+        this.renderLayers(pv);
+      } else {
+        // Free memory for pages far away.
+        pv.renderCtl?.abort();
+        pv.canvas.width = pv.canvas.height = 0;
+        pv.renderedScale = 0;
+        pv.textLayer.replaceChildren();
+        pv.textScale = 0;
+      }
+    }
+    this.scheduleRender();
+  }
+
+  private scheduleRender = debounce(() => void this.runRenderQueue(), 40);
+
+  private async runRenderQueue() {
+    if (this.renderQueueRunning) return;
+    this.renderQueueRunning = true;
+    try {
+      for (;;) {
+        const center = this.el.scrollTop + this.el.clientHeight / 2;
+        const todo = [...this.views.values()]
+          .filter((pv) => pv.visible && (pv.renderedScale !== this.scale || pv.textScale !== this.scale))
+          .sort((a, b) => Math.abs(a.el.offsetTop + a.el.offsetHeight / 2 - center) - Math.abs(b.el.offsetTop + b.el.offsetHeight / 2 - center));
+        const pv = todo[0];
+        if (!pv) break;
+        await this.renderView(pv);
+      }
+    } finally {
+      this.renderQueueRunning = false;
+    }
+  }
+
+  private async renderView(pv: PageView) {
+    const scale = this.scale;
+    const src = this.app.store.source(pv.page.src);
+    const page = await getPdfPage(src, pv.page.index);
+    if (pv.renderedScale !== scale) {
+      pv.renderCtl?.abort();
+      const ctl = new AbortController();
+      pv.renderCtl = ctl;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const base = page.getViewport({ scale: scale * dpr });
+      if (base.width * base.height > MAX_CANVAS_PIXELS) dpr *= Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
+      const viewport = page.getViewport({ scale: scale * dpr });
+      const canvas = h('canvas', { class: 'pv-canvas' });
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      let extra: Record<string, any> = {};
+      for (const fn of this.app.registry.renderParams) Object.assign(extra, fn(pv) || {});
+      const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, ...extra } as any);
+      ctl.signal.addEventListener('abort', () => task.cancel());
+      try {
+        await task.promise;
+        if (ctl.signal.aborted || this.scale !== scale) {
+          canvas.width = canvas.height = 0;
+        } else {
+          pv.canvas.replaceWith(canvas);
+          pv.canvas.width = pv.canvas.height = 0;
+          pv.canvas = canvas;
+          pv.renderedScale = scale;
+          this.emit('rendered', pv.id);
+        }
+      } catch (err: any) {
+        canvas.width = canvas.height = 0;
+        if (err?.name !== 'RenderingCancelledException') {
+          console.error('[inkpad] render failed', err);
+          pv.renderedScale = scale; // do not loop forever
+        }
+      }
+    }
+    if (pv.visible && pv.textScale !== scale) {
+      pv.textScale = scale;
+      try {
+        const textContent = await page.getTextContent();
+        if (this.scale !== scale) return;
+        pv.textLayer.replaceChildren();
+        const tl = new pdfjs.TextLayer({ textContentSource: textContent, container: pv.textLayer, viewport: page.getViewport({ scale }) });
+        await tl.render();
+        pv.textLayer.append(h('div', { class: 'endOfContent' }));
+      } catch (err) {
+        console.warn('[inkpad] text layer failed', err);
+      }
+    }
+  }
+
+  /** Force pages to re-render their canvas (e.g. after form values change). */
+  rerender(pageIds?: string[]) {
+    for (const pv of this.views.values()) if (!pageIds || pageIds.includes(pv.id)) pv.renderedScale = 0;
+    this.scheduleRender();
+  }
+
+  /** Re-run feature page layers (all visible pages or one page). */
+  refreshLayers(pageId?: string) {
+    for (const pv of this.views.values()) {
+      if (pageId && pv.id !== pageId) continue;
+      if (pv.visible) this.renderLayers(pv, true);
+    }
+  }
+
+  private renderLayers(pv: PageView, force = false) {
+    if (!force && pv.layerScale === this.scale) return;
+    pv.layerScale = this.scale;
+    for (const layer of this.app.registry.pageLayers) {
+      let lel = pv.layers.get(layer.id);
+      if (!lel) {
+        lel = h('div', { class: `pv-layer pv-layer-${layer.id}`, style: `z-index:${layer.z};pointer-events:${layer.interactive ? 'auto' : 'none'}` });
+        pv.layers.set(layer.id, lel);
+        pv.inner.append(lel);
+      }
+      try {
+        const r = layer.render(lel, pv, this.app);
+        if (r instanceof Promise) r.catch((err) => console.warn('[inkpad] layer failed', layer.id, err));
+      } catch (err) {
+        console.warn('[inkpad] layer failed', layer.id, err);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ objects
+
+  /** Re-render the objects of one page. */
+  refreshObjects(pageId: string) {
+    const pv = this.views.get(pageId);
+    if (!pv) return;
+    const page = this.app.store.page(pageId);
+    if (!page) return;
+    pv.page = page;
+    if (!pv.visible) return;
+    const s = this.scale;
+    const sel = new Set(this.app.store.selection);
+    // Keep an element that is being edited in place (contenteditable with focus).
+    const active = document.activeElement as HTMLElement | null;
+    const editingEl = active && pv.objLayer.contains(active) && active.isContentEditable ? (active.closest('.obj') as HTMLElement | null) : null;
+    const frag = document.createDocumentFragment();
+    for (const o of page.objs) {
+      if (editingEl && editingEl.dataset.id === o.id) {
+        this.position(editingEl, o, s);
+        frag.append(editingEl);
+        continue;
+      }
+      frag.append(this.renderObj(pv, o, sel.has(o.id), sel.size === 1));
+    }
+    const marquee = pv.objLayer.querySelector('.pv-marquee');
+    pv.objLayer.replaceChildren(frag);
+    if (marquee) pv.objLayer.append(marquee);
+    // Auto-size pass (measure after attach).
+    for (const o of page.objs) {
+      const type = this.app.registry.objectTypes.get(o.type);
+      if (!type?.autoSize) continue;
+      const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${o.id}"]`);
+      if (!el) continue;
+      const w = el.offsetWidth / s, hgt = el.offsetHeight / s;
+      if (Math.abs(w - o.w) > 0.5 || Math.abs(hgt - o.h) > 0.5) {
+        o.w = w;
+        o.h = hgt;
+      }
+    }
+  }
+
+  /** Re-render one object in place (cheap; used while dragging handles). */
+  refreshObject(id: string) {
+    const f = this.app.store.find(id);
+    if (!f) return;
+    const pv = this.views.get(f.page.id);
+    const old = pv?.objLayer.querySelector<HTMLElement>(`.obj[data-id="${id}"]`);
+    if (!pv || !old) return;
+    const sel = this.app.store.selection;
+    old.replaceWith(this.renderObj(pv, f.obj, sel.includes(id), sel.length === 1));
+  }
+
+  private position(el: HTMLElement, o: Obj, s: number) {
+    el.style.left = `${o.x * s}px`;
+    el.style.top = `${o.y * s}px`;
+    el.style.width = `${o.w * s}px`;
+    el.style.height = `${o.h * s}px`;
+  }
+
+  private renderObj(pv: PageView, o: Obj, selected: boolean, single: boolean): HTMLElement {
+    const s = this.scale;
+    const type = this.app.registry.objectTypes.get(o.type);
+    const el = h('div', { class: `obj obj-${o.type}${selected ? ' selected' : ''}${o.locked ? ' locked' : ''}`, dataset: { id: o.id } });
+    this.position(el, o, s);
+    if (o.opacity !== undefined && o.opacity < 1) el.style.opacity = String(o.opacity);
+    if (!type) {
+      el.classList.add('obj-unknown');
+      el.title = `Unknown object (${o.type})`;
+      return el;
+    }
+    if (type.autoSize) {
+      el.style.width = '';
+      el.style.height = '';
+    }
+    const ctx: RenderCtx = { app: this.app, page: pv.page, pv, scale: s, selected };
+    try {
+      type.render(o, el, ctx);
+    } catch (err) {
+      console.error('[inkpad] render of object failed', o, err);
+      el.classList.add('obj-unknown');
+    }
+    if (selected && single && !o.locked) this.addHandles(el, o, type, s);
+    return el;
+  }
+
+  private addHandles(el: HTMLElement, o: Obj, type: ObjectType, s: number) {
+    if (type.handles) {
+      for (const hd of type.handles(o)) {
+        el.append(h('div', { class: 'pv-handle pv-handle-point', dataset: { handle: hd.id }, style: `left:${(hd.x - o.x) * s}px;top:${(hd.y - o.y) * s}px;cursor:${hd.cursor || 'move'}` }));
+      }
+      return;
+    }
+    if (type.resizable === false || type.autoSize) return;
+    const pos: [string, number, number, string][] = [
+      ['nw', 0, 0, 'nwse-resize'], ['n', 0.5, 0, 'ns-resize'], ['ne', 1, 0, 'nesw-resize'], ['e', 1, 0.5, 'ew-resize'],
+      ['se', 1, 1, 'nwse-resize'], ['s', 0.5, 1, 'ns-resize'], ['sw', 0, 1, 'nesw-resize'], ['w', 0, 0.5, 'ew-resize'],
+    ];
+    for (const [id, fx, fy, cursor] of pos) {
+      if (type.resizable === 'aspect' && fx === 0.5) continue;
+      if (type.resizable === 'aspect' && fy === 0.5) continue;
+      el.append(h('div', { class: 'pv-handle', dataset: { handle: id }, style: `left:${fx * 100}%;top:${fy * 100}%;cursor:${cursor}` }));
+    }
+  }
+
+  // ------------------------------------------------------------------ coordinates
+
+  /** Client (mouse) coordinates -> page coordinates (scale 1, display space). */
+  clientToPage(pv: PageView, cx: number, cy: number) {
+    const r = pv.el.getBoundingClientRect();
+    const dx = cx - r.left, dy = cy - r.top;
+    const s = this.scale;
+    const W = pv.page.w * s, H = pv.page.h * s;
+    let ix = dx, iy = dy;
+    switch (pv.page.rotate) {
+      case 90: ix = dy; iy = H - dx; break;
+      case 180: ix = W - dx; iy = H - dy; break;
+      case 270: ix = W - dy; iy = dx; break;
+    }
+    return { x: ix / s, y: iy / s };
+  }
+
+  /** Page coordinates -> client coordinates. */
+  pageToClient(pv: PageView, x: number, y: number) {
+    const r = pv.el.getBoundingClientRect();
+    const s = this.scale;
+    const W = pv.page.w * s, H = pv.page.h * s;
+    const ix = x * s, iy = y * s;
+    let dx = ix, dy = iy;
+    switch (pv.page.rotate) {
+      case 90: dx = H - iy; dy = ix; break;
+      case 180: dx = W - ix; dy = H - iy; break;
+      case 270: dx = iy; dy = W - ix; break;
+    }
+    return { x: r.left + dx, y: r.top + dy };
+  }
+
+  pageView(id: string) {
+    return this.views.get(id);
+  }
+
+  /** Page view and page coordinates under a client point. */
+  pageAt(cx: number, cy: number): { pv: PageView; x: number; y: number } | null {
+    const el = document.elementFromPoint(cx, cy)?.closest('.pv') as HTMLElement | null;
+    const pv = el ? this.views.get(el.dataset.pageId!) : undefined;
+    if (!pv) return null;
+    return { pv, ...this.clientToPage(pv, cx, cy) };
+  }
+
+  // ------------------------------------------------------------------ navigation & zoom
+
+  currentPageIndex() {
+    return this.currentPageId ? this.app.store.pageIndex(this.currentPageId) : 0;
+  }
+
+  private updateCurrentPage() {
+    const top = this.el.scrollTop + this.el.clientHeight * 0.35;
+    let cur: string | null = null;
+    for (const pv of this.views.values()) {
+      if (pv.el.offsetTop <= top) cur = pv.id;
+      else break;
+    }
+    cur = cur || this.app.store.pages[0]?.id || null;
+    if (cur !== this.currentPageId) {
+      this.currentPageId = cur;
+      if (cur) this.emit('page', cur);
+    }
+  }
+
+  /** Scroll to a page (by id or 0-based index), optionally to a y position in page coordinates. */
+  goToPage(target: string | number, o: { y?: number; x?: number; instant?: boolean } = {}) {
+    const page = typeof target === 'number' ? this.app.store.pages[clamp(target, 0, this.app.store.pages.length - 1)] : this.app.store.page(target);
+    if (!page) return;
+    const pv = this.views.get(page.id);
+    if (!pv) return;
+    let top = pv.el.offsetTop - PAD / 2;
+    if (o.y !== undefined) {
+      const c = this.pageToClient(pv, o.x ?? 0, o.y);
+      const r = pv.el.getBoundingClientRect();
+      top = pv.el.offsetTop + (c.y - r.top) - this.el.clientHeight * 0.25;
+    }
+    this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
+    this.currentPageId = page.id;
+    this.emit('page', page.id);
+  }
+
+  /** Scroll so a rect on a page is in view and flash it. */
+  revealRect(pageId: string, r: Rect, flash = true) {
+    this.goToPage(pageId, { y: r.y, x: r.x });
+    if (flash) setTimeout(() => this.flash(pageId, r), 250);
+  }
+
+  /** Briefly highlight an area. */
+  flash(pageId: string, r: Rect) {
+    const pv = this.views.get(pageId);
+    if (!pv) return;
+    const s = this.scale;
+    const f = h('div', { class: 'pv-flash', style: `left:${r.x * s - 3}px;top:${r.y * s - 3}px;width:${r.w * s + 6}px;height:${r.h * s + 6}px` });
+    pv.inner.append(f);
+    setTimeout(() => f.remove(), 1200);
+  }
+
+  setZoom(z: 'fit-width' | 'fit-page' | number, anchor?: { cx: number; cy: number }) {
+    const before = anchor ? this.pageAt(anchor.cx, anchor.cy) : null;
+    const curId = this.currentPageId;
+    const curPv = curId ? this.views.get(curId) : undefined;
+    const relTop = curPv ? (this.el.scrollTop - curPv.el.offsetTop) / Math.max(1, curPv.el.offsetHeight) : 0;
+    if (typeof z === 'number') {
+      this.zoomMode = 'custom';
+      this.scale = clamp(z, 0.1, 8);
+    } else this.zoomMode = z;
+    this.layout();
+    if (before && anchor) {
+      const after = this.pageToClient(before.pv, before.x, before.y);
+      this.el.scrollTop += after.y - anchor.cy;
+      this.el.scrollLeft += after.x - anchor.cx;
+    } else if (curPv) {
+      this.el.scrollTop = curPv.el.offsetTop + relTop * curPv.el.offsetHeight;
+    }
+  }
+
+  zoomBy(factor: number, anchor?: { cx: number; cy: number }) {
+    this.setZoom(this.scale * factor, anchor);
+  }
+
+  private onWheel(e: WheelEvent) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    this.zoomBy(factor, { cx: e.clientX, cy: e.clientY });
+  }
+
+  // ------------------------------------------------------------------ editing helpers
+
+  /** An in-place editor (e.g. text editing) registers here so saves/clicks can commit it. */
+  setEditor(editor: { commit(): void } | null) {
+    this.editor = editor;
+  }
+
+  /** Commit any in-place edit in progress. */
+  commitEdits() {
+    const e = this.editor;
+    this.editor = null;
+    try {
+      e?.commit();
+    } catch (err) {
+      console.error('[inkpad] commit edit failed', err);
+    }
+  }
+
+  private updateToolClass() {
+    const t = this.app.tool();
+    this.el.classList.toggle('text-select', !!t?.textSelect);
+    this.el.classList.toggle('hand', t?.id === 'hand');
+    this.el.style.setProperty('--tool-cursor', t?.cursor || (t?.id === 'select' ? 'default' : 'crosshair'));
+    this.el.dataset.tool = t?.id || '';
+  }
+
+  // ------------------------------------------------------------------ pointer handling
+
+  /** Track a pointer drag in page coordinates of `pv`. */
+  trackDrag(pv: PageView, start: PointerEvent, onMove: (x: number, y: number, ev: PointerEvent) => void, onUp?: (x: number, y: number, ev: PointerEvent) => void) {
+    this.dragging = true;
+    const id = start.pointerId;
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      const p = this.clientToPage(pv, ev.clientX, ev.clientY);
+      onMove(p.x, p.y, ev);
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      this.dragging = false;
+      const p = this.clientToPage(pv, ev.clientX, ev.clientY);
+      onUp?.(p.x, p.y, ev);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  private hitTest(page: Page, x: number, y: number): Obj | null {
+    for (let i = page.objs.length - 1; i >= 0; i--) {
+      const o = page.objs[i];
+      const type = this.app.registry.objectTypes.get(o.type);
+      const inBox = x >= o.x - 2 && x <= o.x + o.w + 2 && y >= o.y - 2 && y <= o.y + o.h + 2;
+      if (type?.hitTest ? type.hitTest(o, x, y) : inBox) return o;
+    }
+    return null;
+  }
+
+  private onHover(e: PointerEvent) {
+    if (this.dragging || e.buttons) return;
+    const tool = this.app.tool();
+    if (!tool?.pointerHover) return;
+    const pvEl = (e.target as HTMLElement).closest('.pv') as HTMLElement | null;
+    const pv = pvEl && this.views.get(pvEl.dataset.pageId!);
+    if (!pv) return;
+    const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
+    tool.pointerHover({ app: this.app, page: pv.page, pv, x, y, ev: e, hit: this.hitTest(pv.page, x, y) });
+  }
+
+  private onPointerDown(ev: PointerEvent) {
+    if (ev.button !== 0) return;
+    const target = ev.target as HTMLElement;
+    if (target.closest('[data-viewer-ignore]')) return;
+    if (target.isContentEditable || target.closest('input,textarea,select,button,a[href]')) return;
+    const pvEl = target.closest('.pv') as HTMLElement | null;
+    const pv = pvEl ? this.views.get(pvEl.dataset.pageId!) : undefined;
+    if (!pv) return;
+    const store = this.app.store;
+    const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
+    const tool = this.app.tool();
+    const handleEl = target.closest('[data-handle]') as HTMLElement | null;
+    const objEl = target.closest('.obj') as HTMLElement | null;
+    const hit = objEl ? store.obj(objEl.dataset.id!) || null : this.hitTest(pv.page, x, y);
+
+    // Finish an in-place edit when clicking elsewhere.
+    if (this.editor && !(objEl && objEl.contains(document.activeElement))) this.commitEdits();
+
+    if (handleEl && hit) {
+      ev.preventDefault();
+      this.startHandleDrag(pv, ev, hit, handleEl.dataset.handle!);
+      return;
+    }
+    if (tool && tool.id !== 'select' && tool.id !== 'hand' && tool.pointerDown) {
+      const tev: ToolEvent = { app: this.app, page: pv.page, pv, x, y, ev, hit, drag: (m, u) => this.trackDrag(pv, ev, m, u) };
+      let handled: boolean | void = false;
+      try {
+        handled = tool.pointerDown(tev);
+      } catch (err) {
+        this.app.reportError('Tool failed', err);
+        handled = true;
+      }
+      if (handled) {
+        ev.preventDefault();
+        return;
+      }
+    }
+    if (tool?.id === 'hand') {
+      ev.preventDefault();
+      this.startPan(ev);
+      return;
+    }
+    if (tool?.textSelect && !hit) return; // native text selection
+    if (hit) {
+      ev.preventDefault();
+      this.el.focus({ preventScroll: true });
+      const now = performance.now();
+      const dbl = this.lastDown && this.lastDown.id === hit.id && now - this.lastDown.t < 450 && Math.hypot(ev.clientX - this.lastDown.x, ev.clientY - this.lastDown.y) < 6;
+      this.lastDown = { id: hit.id, t: now, x: ev.clientX, y: ev.clientY };
+      if (ev.shiftKey || ev.metaKey) {
+        store.toggleSelect(hit.id);
+        return;
+      }
+      if (!store.selection.includes(hit.id)) store.select([hit.id]);
+      if (dbl) {
+        this.lastDown = null;
+        const type = this.app.registry.objectTypes.get(hit.type);
+        const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${hit.id}"]`);
+        if (type?.onDoubleClick && el && !hit.locked) {
+          type.onDoubleClick(hit, el, { app: this.app, page: pv.page, pv, scale: this.scale, selected: true });
+          return;
+        }
+      }
+      if (!hit.locked) this.startMove(pv, ev, x, y);
+      return;
+    }
+    // Empty area: marquee selection.
+    ev.preventDefault();
+    this.el.focus({ preventScroll: true });
+    if (!ev.shiftKey) store.clearSelection();
+    this.startMarquee(pv, ev, x, y);
+  }
+
+  private startPan(ev: PointerEvent) {
+    const sx = ev.clientX, sy = ev.clientY, st = this.el.scrollTop, sl = this.el.scrollLeft;
+    this.el.classList.add('panning');
+    const move = (e: PointerEvent) => {
+      this.el.scrollTop = st - (e.clientY - sy);
+      this.el.scrollLeft = sl - (e.clientX - sx);
+    };
+    const up = () => {
+      this.el.classList.remove('panning');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  private startMove(pv: PageView, ev: PointerEvent, x0: number, y0: number) {
+    const store = this.app.store;
+    const ids = store.selection.filter((id) => pv.page.objs.some((o) => o.id === id && !o.locked && this.app.registry.objectTypes.get(o.type)?.movable !== false));
+    if (!ids.length) return;
+    const before = store.checkpoint();
+    const objs = ids.map((id) => store.obj(id)!);
+    const orig = objs.map((o) => structuredClone(o));
+    let moved = false;
+    this.trackDrag(pv, ev, (x, y, e) => {
+      let dx = x - x0, dy = y - y0;
+      if (!moved && Math.hypot(dx * this.scale, dy * this.scale) < 3) return;
+      moved = true;
+      if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
+      objs.forEach((o, i) => {
+        const b = orig[i];
+        o.x = b.x + dx;
+        o.y = b.y + dy;
+        if (b.points) o.points = structuredClone(b.points);
+        if (b.strokes) o.strokes = structuredClone(b.strokes);
+        if (b.rects) o.rects = structuredClone(b.rects);
+        moveObjPoints(o, dx, dy);
+        const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${o.id}"]`);
+        if (el) {
+          el.style.left = `${o.x * this.scale}px`;
+          el.style.top = `${o.y * this.scale}px`;
+        }
+      });
+    }, () => {
+      if (moved) store.commit(before, 'Move', { pages: [pv.id] });
+    });
+  }
+
+  private startHandleDrag(pv: PageView, ev: PointerEvent, o: Obj, handle: string) {
+    const store = this.app.store;
+    const type = this.app.registry.objectTypes.get(o.type);
+    const before = store.checkpoint();
+    const orig = structuredClone(o);
+    const from: Rect = { x: o.x, y: o.y, w: o.w, h: o.h };
+    this.trackDrag(pv, ev, (x, y, e) => {
+      if (type?.onHandleDrag) {
+        type.onHandleDrag(o, handle, x, y, e);
+      } else {
+        let { x: L, y: T } = from;
+        let R = from.x + from.w, B = from.y + from.h;
+        if (handle.includes('w')) L = x;
+        if (handle.includes('e')) R = x;
+        if (handle.includes('n')) T = y;
+        if (handle.includes('s')) B = y;
+        let r = rectFromPoints(L, T, R, B);
+        const keep = type?.resizable === 'aspect' || e.shiftKey;
+        if (keep && from.w > 0 && from.h > 0) {
+          const ratio = from.w / from.h;
+          if (r.w / r.h > ratio) r.w = r.h * ratio;
+          else r.h = r.w / ratio;
+          if (handle.includes('w')) r.x = R - r.w;
+          if (handle.includes('n')) r.y = B - r.h;
+        }
+        r = { x: r.x, y: r.y, w: Math.max(4, r.w), h: Math.max(4, r.h) };
+        const copy = structuredClone(orig);
+        scaleObjGeometry(copy, from, r);
+        Object.assign(o, { x: copy.x, y: copy.y, w: copy.w, h: copy.h });
+        if (copy.points) o.points = copy.points;
+        if (copy.strokes) o.strokes = copy.strokes;
+        if (copy.rects) o.rects = copy.rects;
+      }
+      this.refreshObject(o.id);
+    }, () => store.commit(before, 'Resize', { pages: [pv.id] }));
+  }
+
+  private startMarquee(pv: PageView, ev: PointerEvent, x0: number, y0: number) {
+    const s = this.scale;
+    const box = h('div', { class: 'pv-marquee' });
+    let shown = false;
+    const base = ev.shiftKey ? [...this.app.store.selection] : [];
+    this.trackDrag(pv, ev, (x, y) => {
+      const r = rectFromPoints(x0, y0, x, y);
+      if (!shown && r.w * s + r.h * s > 6) {
+        shown = true;
+        pv.objLayer.append(box);
+      }
+      if (!shown) return;
+      Object.assign(box.style, { left: `${r.x * s}px`, top: `${r.y * s}px`, width: `${r.w * s}px`, height: `${r.h * s}px` });
+    }, (x, y) => {
+      box.remove();
+      if (!shown) return;
+      const r = rectFromPoints(x0, y0, x, y);
+      const ids = pv.page.objs.filter((o) => rectsIntersect(r, { x: o.x, y: o.y, w: Math.max(o.w, 1), h: Math.max(o.h, 1) })).map((o) => o.id);
+      this.app.store.select([...new Set([...base, ...ids])]);
+    });
+  }
+
+  // ------------------------------------------------------------------ context menu
+
+  private onContextMenu(e: MouseEvent) {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-viewer-ignore]') || target.isContentEditable) return;
+    const pvEl = target.closest('.pv') as HTMLElement | null;
+    const pv = pvEl ? this.views.get(pvEl.dataset.pageId!) : undefined;
+    if (!pv) return;
+    // Let the browser handle selected text (Copy).
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && pv.textLayer.contains(sel.anchorNode)) return;
+    e.preventDefault();
+    const store = this.app.store;
+    const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
+    const objEl = target.closest('.obj') as HTMLElement | null;
+    const hit = objEl ? store.obj(objEl.dataset.id!) : this.hitTest(pv.page, x, y);
+    const items: MenuItem[] = [];
+    if (hit) {
+      if (!store.selection.includes(hit.id)) store.select([hit.id]);
+      const objs = store.selectedObjs();
+      const type = this.app.registry.objectTypes.get(hit.type);
+      items.push(
+        { label: 'Copy', shortcut: 'Mod+C', run: () => this.copySelection() },
+        { label: 'Duplicate', shortcut: 'Mod+D', run: () => store.duplicateObjs(store.selection) },
+        '-',
+        { label: 'Bring to Front', run: () => store.reorderObj(hit.id, 'front') },
+        { label: 'Send to Back', run: () => store.reorderObj(hit.id, 'back') },
+        { label: hit.locked ? 'Unlock' : 'Lock', run: () => store.updateObjs(store.selection, (o) => (o.locked = !hit.locked), hit.locked ? 'Unlock' : 'Lock') },
+      );
+      const extra = [...(type?.contextItems?.(hit, this.app) || []), ...this.app.registry.objectMenu.flatMap((fn) => fn(objs, this.app))];
+      if (extra.length) items.push('-', ...extra);
+      items.push('-', { label: 'Delete', shortcut: 'Delete', danger: true, run: () => store.removeObjs(store.selection) });
+    } else {
+      if (this.app.clipboard?.length) items.push({ label: 'Paste', shortcut: 'Mod+V', run: () => this.paste(pv.id, x, y) });
+      items.push(
+        { label: 'Rotate Page Right', run: () => store.rotatePages([pv.id], 90) },
+        { label: 'Rotate Page Left', run: () => store.rotatePages([pv.id], -90) },
+      );
+      const extra = this.app.registry.pageMenu.flatMap((fn) => fn(pv.page, x, y, this.app));
+      if (extra.length) items.push('-', ...extra);
+    }
+    contextMenu(e.clientX, e.clientY, items);
+  }
+
+  // ------------------------------------------------------------------ clipboard & keyboard actions
+
+  copySelection() {
+    const objs = this.app.store.selectedObjs();
+    if (objs.length) this.app.clipboard = structuredClone(objs);
+    return objs.length > 0;
+  }
+
+  /** Paste clipboard objects onto a page (at x,y when given, else offset in place). */
+  paste(pageId = this.currentPageId!, x?: number, y?: number) {
+    const clip = this.app.clipboard;
+    if (!clip?.length || !pageId) return;
+    const box = unionRects(clip);
+    const dx = x !== undefined ? x - box.x : 12;
+    const dy = y !== undefined ? y - box.y : 12;
+    this.app.store.pasteObjs(pageId, clip, dx, dy);
+    this.app.clipboard = clip.map((o) => ({ ...o, x: o.x + 12, y: o.y + 12 }));
+  }
+
+  /** Select every object on the current page. */
+  selectAll() {
+    const page = this.currentPageId && this.app.store.page(this.currentPageId);
+    if (page) this.app.store.select(page.objs.map((o) => o.id));
+  }
+
+  /** Move the selection by dx,dy points (arrow keys). */
+  nudge(dx: number, dy: number) {
+    const ids = this.app.store.selectedObjs().filter((o) => !o.locked).map((o) => o.id);
+    if (ids.length) this.app.store.moveObjs(ids, dx, dy);
+  }
+
+  /** Bounding box of the selection, in page coordinates. */
+  selectionBox(): { pageId: string; rect: Rect } | null {
+    const objs = this.app.store.selectedObjs();
+    if (!objs.length) return null;
+    const f = this.app.store.find(objs[0].id)!;
+    return { pageId: f.page.id, rect: unionRects(objs) };
+  }
+
+  /**
+   * Current text selection on the pdf.js text layer as rectangles in page coordinates,
+   * grouped per page. Used by highlight/underline/strike-out/redact tools.
+   */
+  textSelectionRects(): { pageId: string; rects: Rect[]; text: string }[] {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return [];
+    const out = new Map<string, { pageId: string; rects: Rect[]; text: string }>();
+    for (let i = 0; i < sel.rangeCount; i++) {
+      const range = sel.getRangeAt(i);
+      for (const pv of this.views.values()) {
+        if (!range.intersectsNode(pv.textLayer)) continue;
+        const r = document.createRange();
+        try {
+          r.selectNodeContents(pv.textLayer);
+          if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
+          if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
+        } catch {
+          continue;
+        }
+        const rects: Rect[] = [];
+        for (const cr of Array.from(r.getClientRects())) {
+          if (cr.width < 1 || cr.height < 1) continue;
+          const a = this.clientToPage(pv, cr.left, cr.top);
+          const b = this.clientToPage(pv, cr.right, cr.bottom);
+          rects.push(rectFromPoints(a.x, a.y, b.x, b.y));
+        }
+        const merged = mergeLineRects(rects);
+        if (!merged.length) continue;
+        const entry = out.get(pv.id) || { pageId: pv.id, rects: [], text: '' };
+        entry.rects.push(...merged);
+        entry.text += r.toString();
+        out.set(pv.id, entry);
+      }
+    }
+    return [...out.values()];
+  }
+}
+
+/** Merge rects on the same text line into one rect per line. */
+export function mergeLineRects(rects: Rect[]): Rect[] {
+  const sorted = [...rects].sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines: Rect[] = [];
+  for (const r of sorted) {
+    const last = lines[lines.length - 1];
+    const sameLine = last && Math.abs(last.y + last.h / 2 - (r.y + r.h / 2)) < Math.min(last.h, r.h) * 0.5 && r.x <= last.x + last.w + r.h;
+    if (sameLine) {
+      const x1 = Math.min(last.x, r.x), y1 = Math.min(last.y, r.y);
+      const x2 = Math.max(last.x + last.w, r.x + r.w), y2 = Math.max(last.y + last.h, r.y + r.h);
+      Object.assign(last, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+    } else lines.push({ ...r });
+  }
+  return lines;
+}

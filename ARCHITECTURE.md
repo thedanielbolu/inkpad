@@ -1,0 +1,157 @@
+# Inkpad architecture
+
+Inkpad is one TypeScript web app (Vite) that runs in the browser and inside an Electron shell for
+the desktop app. pdf.js renders and extracts text; pdf-lib writes PDFs. Everything runs locally.
+
+```
+src/
+  main.ts              boot: builtins → features → shell
+  core/
+    app.ts             App facade (the `app` every feature gets): open/save, registration, tools, modes
+    store.ts           Document model, selection, undo/redo
+    types.ts           Source, Page, Obj, DocState, TextItem, Rect, OpenedFile
+    registry.ts        Extension-point interfaces (Tool, ObjectType, Panel, View, PageLayer, Command, hooks)
+    export.ts          PDF writer (pdf-lib) + ExportCtx drawing helpers
+    pdf.ts             pdf.js helpers (load, render, text items)
+    platform.ts        Desktop vs web file access (dialogs, save, recent files)
+    ui.ts              UI kit: h(), toast, dialog, confirmDialog, promptDialog, formDialog, contextMenu, progress
+    builtins.ts        Core modes, Select/Hand/Text-select tools, core commands
+    menu-ids.ts        Command ids wired to the desktop menu bar
+    util.ts            uid, clamp, parsePageRanges, bytes/dataURL helpers...
+  ui/
+    viewer.ts          Page viewer: rendering, layers, objects, selection, handles, tool dispatch
+    shell.ts           Toolbar, tool strip, sidebars, properties panel, status bar, shortcuts, drag & drop
+  features/<id>/       One folder per feature (index.ts default-exports a Feature)
+  styles/app.css       Global styles and design tokens
+electron/              main.cjs (menus, dialogs, file associations), preload.cjs (bridge), dev.mjs
+```
+
+## The document model
+
+* **Source**: an opened file (immutable bytes + pdf.js document). Several sources can feed one document
+  (inserted pages, merged files). `store.primarySourceId` is the file the user opened; on save it is
+  modified in place so its forms, bookmarks, links and metadata survive.
+* **Page**: `{id, src, index, rotate, w, h, objs, data?}`. `w,h` are the display size at scale 1 with the
+  source page's own rotation applied; `rotate` is the user's extra rotation (applied to the whole page,
+  objects included, so objects never change when a page rotates).
+* **Obj**: anything placed on a page: `{id, type, x, y, w, h, opacity?, locked?, author?, created?, modified?, comment?, replies?, ...typeSpecific}`.
+  The array order is the z-order.
+* **DocState** `{pages, meta, extras}` is JSON and is what undo/redo snapshots. Put document-level feature
+  settings in `extras[featureId]` (via `store.setExtra`). Put per-page feature data in `page.data[featureId]`.
+* **Assets** (`store.addAsset`) hold image data URLs outside undo; objects reference them by id (`o.asset`).
+
+### Coordinates (important)
+
+All object geometry is in **page display coordinates at scale 1**: points (1/72 in), origin top-left of the
+page as displayed before user rotation, y down. Point-based geometry uses these conventional fields, in the
+same absolute page coordinates, so generic move/resize/duplicate work automatically:
+
+* `points: [x, y][]` — lines, arrows, polygons
+* `strokes: [x, y, pressure?][][]` — freehand ink
+* `rects: Rect[]` — text-markup line boxes (highlight/underline/strikeout/redaction)
+
+Always keep `x, y, w, h` equal to the bounding box of that geometry (plus stroke padding if you like).
+
+`ObjectType.render(o, el, ctx)` draws **inside the element box**: the viewer has already positioned `el` at
+`(o.x, o.y)` with size `(o.w, o.h)` multiplied by `ctx.scale` (CSS px per point). So subtract `o.x/o.y` from
+absolute geometry and multiply by `ctx.scale`. Use SVG for vector shapes (`viewBox` in points works well).
+
+## Writing a feature
+
+```ts
+// src/features/example/index.ts
+import { Highlighter } from 'lucide-static';
+import type { Feature } from '../../core/registry';
+import './style.css';
+
+const feature: Feature = {
+  id: 'example',
+  install(app) {
+    app.registerTool({ id: 'example-tool', mode: 'comment', label: 'Example', icon: Highlighter, shortcut: 'e',
+      pointerDown(e) { /* e.x, e.y in page coords; e.drag(onMove, onUp) */ return true; } });
+    app.registerObjectType({ type: 'example', label: 'Example', render(o, el, ctx) {}, export(o, ctx) {} });
+    app.registerCommand({ id: 'example-cmd', label: 'Do it…', menu: 'tools', run: async () => {} });
+  },
+};
+export default feature;
+```
+
+Rules:
+
+1. A feature edits **only its own folder** (`src/features/<id>/`) plus optional tests in `tests/<id>*.test.ts`.
+   Need something from core? Work around it inside your feature and report the request.
+2. CSS goes in `src/features/<id>/style.css` (imported from index.ts). Prefix every class with the feature id
+   (e.g. `.fillsign-pad`). Use the design tokens from `src/styles/app.css` (`--panel`, `--line`, `--ink`, `--mut`,
+   `--acc`, `--acc-soft`, `--hover`, `--danger`, `--radius`, `--shadow`) and the shared `ui-*` classes
+   (`ui-btn`, `ui-btn-primary`, `ui-input`, `ui-field`, ...). Support light and dark (tokens already do).
+3. Never use `alert/confirm/prompt`; use `app.ui.dialog`, `confirmDialog`, `promptDialog`, `formDialog`, `toast`,
+   `progress`. Never put untrusted strings (file names, PDF text, user input) into `innerHTML` unescaped: use `h()`
+   children / `textContent`, or `esc()`.
+4. No network, except the OCR feature downloading language data. Everything else stays on the device.
+5. File access only through `app.platform` (`pickFiles`, `saveFile`, `saveFiles`) or `app.saveCopy(bytes, name)`.
+6. Mutations go through the store so undo works: `store.addObj / updateObj / updateObjs / removeObjs / transact`.
+   For drags: `const before = store.checkpoint()`, mutate the objects, `store.touch({pages:[id], live:true})`
+   while moving, then `store.commit(before, 'Label', {pages:[id]})`.
+7. Long work (> ~300 ms) shows `app.ui.progress(...)` and yields (`await nextFrame()`) so the UI stays responsive.
+8. Use icons from `lucide-static` (SVG strings), e.g. `import { Stamp } from 'lucide-static'`.
+
+## Key APIs (read the source for details; it is documented)
+
+**app** (`src/core/app.ts`): `store`, `viewer`, `shell`, `registry`, `platform`, `settings`, `ui`;
+`registerMode/Tool/ObjectType/Panel/View/PageLayer/Command/Importer/ExportHook/TextProvider/RenderParams/ObjectMenu/PageMenu/PasteHandler`;
+`setTool(id)`, `setMode(id)`, `showView(id)`, `run(commandId)`, `toolProp(toolId,key)`, `setToolProp`;
+`openDialog()`, `openFiles(files)`, `loadSource(file)`, `pagesFromSource(src, indices?)`, `appendFile(file, at)`,
+`openBytes(bytes, name)`, `getTextItems(pageId)` (pdf text + OCR), `exportPdf(opts)` → `{bytes, warnings}`,
+`save()`, `saveAs()`, `saveCopy(bytes, name)`, `outputName(suffix)`, `author()`, `reportError(msg, err)`.
+
+**store** (`src/core/store.ts`): `pages`, `page(id)`, `pageIndex(id)`, `find(objId)`, `obj(id)`, `allObjs()`,
+`selection`, `select(ids)`, `selectedObjs()`, `addObj(pageId, obj)`, `updateObj`, `updateObjs`, `removeObjs`,
+`duplicateObjs`, `moveObjs`, `reorderObj`, `insertPages(at, pages)`, `removePages(ids)`, `movePages(ids, to)`,
+`rotatePages(ids, delta)`, `duplicatePages(ids)`, `setMeta`, `setExtra(key, v)`, `addSource`, `source(id)`,
+`addAsset`, `asset(id)`, `checkpoint/commit/touch/transact`, `markDirty()`. Events: `change`, `selection`, `doc`, `dirty`, `history`.
+
+**viewer** (`src/ui/viewer.ts`): `scale`, `currentPageId`, `currentPageIndex()`, `goToPage(idOrIndex, {y})`,
+`revealRect(pageId, rect)`, `flash`, `setZoom`, `zoomBy`, `pageView(id)`, `clientToPage`, `pageToClient`, `pageAt`,
+`refreshObjects(pageId)`, `refreshObject(id)`, `refreshLayers(pageId?)`, `rerender(pageIds?)`, `textSelectionRects()`,
+`setEditor({commit})` / `commitEdits()`, `trackDrag`. Events: `page`, `scale`, `rendered`, `layout`.
+A `PageView` has `el`, `inner`, `canvas`, `textLayer`, `objLayer`, `layers` (Map of feature layer elements), `page`, `scale`.
+
+**shell** (`src/ui/shell.ts`): `showLeft(panelId)`, `showRight(tabId)`, `setHome(el)`, `setPageSelectionProvider(fn)`,
+`selectedPageIds()`, `propFields(specs, get, set)` (reusable property editor), `renderProps()`.
+
+**Export** (`src/core/export.ts`): each object's `export(o, ctx)` draws with `ctx.drawText / drawRect / drawEllipse /
+drawPath / drawPolyline / drawImage(await ctx.image(assetIdOrDataUrl))` using display coordinates, or emits real PDF
+annotations with `ctx.addAnnotation({...})` + `ctx.rectToPdf / pointsToPdf`. `ctx.flatten` is true when comments must
+be burned into the page (raster pages, or the user chose to flatten). Text rendered in the DOM should use
+`FONT_CSS[family]` with the same `lineHeight` and `padding` you pass to `ctx.drawText`, so saved text lands exactly
+where it was shown. Hooks (`app.registerExportHook`): `beforeExport`, `prepareSource` (decrypt, apply form values),
+`pageMode` ('raster' forces rasterising, e.g. redaction), `rasterPaint`, `decoratePage` (watermarks, headers, OCR
+text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = last).
+
+## Modes and command ids
+
+Modes: `view`, `comment`, `fill`, `edit`, `organize` (shows view `organize`), `protect`, `tools`.
+The `tools` mode is an "All tools" launcher: features add **action tools** there (`action: (app) => ...`) for their
+main commands, with good icons and short labels.
+
+Command ids wired to the desktop menu (register exactly these where you own them):
+
+| Owner | Command ids |
+| --- | --- |
+| core | open, save, save-as, close-document, undo, redo, delete, select-all, duplicate, zoom-*, toggle-sidebar, toggle-properties, next-page, prev-page, first-page, last-page, rotate-cw, rotate-ccw, mode-* |
+| organize | combine, insert-pages, insert-blank, delete-pages, extract-pages, split |
+| convert | create-from-images, export-images, export-text, export-word, print, compress |
+| navigate | find, go-to-page, properties |
+| pagetools | crop-pages, watermark, header-footer, bates, flatten |
+| ocr | ocr |
+| protect | redact-search, redact-apply, protect-password, remove-password, sanitize |
+| compare | compare |
+| certsign | sign-certificate, validate-signatures |
+| forms | forms-prepare, forms-clear, forms-export-data, forms-import-data |
+| home | preferences, shortcuts, command-palette, about |
+
+## Checking your work
+
+* `npx tsc --noEmit` must report no errors in your files.
+* `npx vitest run tests/<id>` for unit tests (jsdom; pdf-lib works in tests, pdf.js rendering does not).
+* `npx vite build` must succeed.

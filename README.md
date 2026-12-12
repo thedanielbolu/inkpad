@@ -1,0 +1,67 @@
+<p align="center"><img src="build/icon.png" width="112" alt="Inkpad icon"></p>
+
+<h1 align="center">Inkpad</h1>
+
+<p align="center">A fast, private PDF editor for Mac (and Windows, Linux and the web).<br>
+Read, comment, fill, sign, edit, organize, protect and convert PDFs. Your files never leave your device.</p>
+
+## Status
+
+Early development. Working today: the core editor (continuous viewer with zoom, undo/redo, page rotate/reorder/duplicate, saving that keeps forms, bookmarks and metadata, protected-PDF fallback) and the desktop app shell (native menus, Finder "Open with", recent files, safe saving).
+The feature modules below are being built now: Fill & Sign, Comments, Edit, Organize and Navigation first, then the rest.
+
+## Features (roadmap)
+
+| | |
+| --- | --- |
+| **View** | Smooth continuous scrolling, zoom (pinch, ⌘-scroll, fit width/page), page thumbnails, bookmarks, attachments, layers, find with match highlighting, document properties. |
+| **Comment** | Highlight, underline, strike-out and squiggly text; sticky notes with replies and resolve; stamps; pen, shapes, lines, arrows, polygons; a Comments panel with search and filters. Comments are saved as real PDF annotations that other apps can edit. |
+| **Fill & Sign** | Fill interactive forms, type anywhere, checkmarks, dates, and reusable drawn / typed / image signatures and initials. |
+| **Edit** | Text boxes with fonts and alignment, edit existing text, images, white-out, links. |
+| **Organize** | Drag-and-drop page grid: reorder, rotate, delete, duplicate, insert (blank, from file, from images), extract, split, replace, combine files. |
+| **Protect** | True redaction (search & redact, patterns for emails, phone numbers, card numbers…), password protection and removal (AES-256), remove hidden information. |
+| **Digital signatures** | Create or import a digital ID (.p12), sign with a visible certificate signature, validate signatures. |
+| **Tools** | OCR (make scans searchable), compress, compare two PDFs (text and visual), watermark, header & footer, Bates numbering, crop, flatten, export to images / text / Word, print, create PDFs from images, prepare forms. |
+
+Everything runs locally. The only network request is the optional one-time download of OCR language data.
+
+## Install
+
+### Mac app
+
+Download the latest `.dmg` from [Releases](https://github.com/thedanielbolu/inkpad/releases), open it and drag **Inkpad** to Applications.
+The app is not notarized yet, so the first time: right-click Inkpad in Applications → **Open** → **Open**.
+
+Or build it yourself:
+
+```bash
+npm install
+npm run dist:mac        # creates release/Inkpad-<version>-arm64.dmg (and x64)
+```
+
+### Web app
+
+```bash
+npm install
+npm run dev             # http://localhost:5173
+```
+
+The web build (`npm run build`) is a static site in `dist/`. The "Deploy web app" workflow publishes it to GitHub Pages once Pages is enabled for the repo.
+
+## Develop
+
+```bash
+npm run dev:desktop     # Electron + Vite with hot reload
+npm run typecheck
+npm test
+```
+
+The code is organised as a small core (document model, viewer, export engine, desktop/web platform layer) plus independent feature modules in `src/features/`. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Built with
+
+[pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0), [pdf-lib](https://github.com/Hopding/pdf-lib) (MIT), [tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0), [qpdf](https://github.com/qpdf/qpdf) via qpdf-wasm (Apache-2.0), [node-forge](https://github.com/digitalbazaar/forge) and [@signpdf](https://github.com/vbuch/node-signpdf), [Electron](https://www.electronjs.org/), [Vite](https://vite.dev/), [Lucide](https://lucide.dev/) icons.
+
+## License
+
+MIT © thedanielbolu
