@@ -7,3 +7,4 @@ public/pdfjs/
 coverage/
 .vite/
 .claude/
+public/samples/

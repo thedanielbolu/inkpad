@@ -1,0 +1,5 @@
+/* Drawing objects and live previews. The element box ignores the pointer so the precise
+   hit test (strokes, outlines) decides what is under the cursor; handles stay interactive. */
+.draw-obj { pointer-events: none; }
+.draw-svg { display: block; overflow: visible; pointer-events: none; }
+.draw-preview { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 6; }

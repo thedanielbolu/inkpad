@@ -1,0 +1,134 @@
+/* Fill & Sign. Signature "paper" surfaces stay white in dark mode so dark ink stays readable. */
+
+/* ------------------------------------------------------------------ on the page */
+
+.fillsign-ghost { position: absolute; pointer-events: none; opacity: 0.6; z-index: 1; }
+.fillsign-ghost[hidden] { display: none; }
+.fillsign-ghost .fillsign-sig-img { width: 100%; height: 100%; }
+
+.fillsign-center { position: absolute; left: 50%; top: 50%; pointer-events: none; }
+.fillsign-sig-img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.fillsign-missing { position: absolute; inset: 0; display: grid; place-items: center; border: 1px dashed var(--danger); color: var(--danger); font-size: 11px; text-align: center; background: color-mix(in srgb, var(--danger) 8%, transparent); }
+
+/* Text: same box model as ExportCtx.drawText (padding, unitless line height, no kerning or ligatures, as in the PDF). */
+.fillsign-text,
+.fillsign-editable {
+  margin: 0;
+  box-sizing: border-box;
+  white-space: pre;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  text-align: left;
+  -webkit-font-smoothing: auto;
+}
+.fillsign-text { position: absolute; transform-origin: 0 0; overflow: visible; pointer-events: none; user-select: none; }
+.obj.fillsign-obj-text { cursor: move; }
+
+.fillsign-edit-wrap { position: absolute; transform-origin: 0 0; pointer-events: auto; }
+.fillsign-editable {
+  display: block;
+  min-width: 2px;
+  cursor: text;
+  outline: 1px dashed color-mix(in srgb, var(--acc) 70%, transparent);
+  outline-offset: 0;
+  background: color-mix(in srgb, var(--acc) 6%, transparent);
+  caret-color: var(--acc);
+}
+.fillsign-editable:focus { outline-style: solid; }
+
+.fillsign-bar {
+  position: absolute; left: 0; bottom: calc(100% + 6px);
+  display: flex; gap: 2px; padding: 2px;
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  white-space: nowrap; font: 12px var(--font);
+}
+.fillsign-bar-btn { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; padding: 0; cursor: pointer; }
+.fillsign-bar-btn:hover { background: var(--hover); }
+.fillsign-bar-btn:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.fillsign-bar-btn .ui-icon svg { width: 16px; height: 16px; }
+
+/* ------------------------------------------------------------------ saved items menu */
+
+.fillsign-menu { min-width: 280px; max-width: 340px; }
+.fillsign-menu-head { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mut); }
+.fillsign-menu-row { display: flex; align-items: stretch; gap: 4px; padding: 2px 4px; }
+.fillsign-menu-sig {
+  flex: 1; height: 58px; padding: 6px 10px; display: grid; place-items: center;
+  background: #ffffff; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+.fillsign-menu-sig img { max-width: 100%; max-height: 44px; object-fit: contain; pointer-events: none; }
+.fillsign-menu-sig:hover, .fillsign-menu-sig:focus-visible { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc-soft); outline: none; }
+.fillsign-menu-del { width: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--mut); cursor: pointer; }
+.fillsign-menu-del:hover, .fillsign-menu-del:focus-visible { color: var(--danger); background: var(--hover); outline: none; }
+.fillsign-menu-del .ui-icon svg { width: 16px; height: 16px; }
+.fillsign-menu-empty { margin: 0; padding: 10px 12px 6px; color: var(--mut); font-size: 13px; }
+
+/* ------------------------------------------------------------------ create dialog */
+
+.fillsign-dlg { display: flex; flex-direction: column; gap: 12px; }
+.fillsign-tabs { display: flex; gap: 4px; padding: 3px; background: var(--hover); border-radius: var(--radius); align-self: flex-start; }
+.fillsign-tab { height: 30px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: transparent; color: var(--mut); font-weight: 500; cursor: pointer; }
+.fillsign-tab .ui-icon svg { width: 16px; height: 16px; }
+.fillsign-tab.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.fillsign-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.fillsign-panel { display: flex; flex-direction: column; gap: 10px; }
+.fillsign-panel[hidden] { display: none; }
+.fillsign-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fillsign-spacer { flex: 1; }
+.fillsign-muted { color: var(--mut); font-size: 12px; }
+.fillsign-inks { display: flex; gap: 6px; }
+.fillsign-width { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+.fillsign-width input[type='range'] { width: 110px; }
+.fillsign-width output { min-width: 2.2em; font-variant-numeric: tabular-nums; }
+
+.fillsign-pad { position: relative; height: 210px; background: #ffffff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.fillsign-pad-initials { width: min(340px, 100%); align-self: center; }
+.fillsign-pad-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.fillsign-pad-line { position: absolute; left: 28px; right: 28px; bottom: 30%; border-bottom: 1.5px solid #c8c8d0; pointer-events: none; }
+.fillsign-pad-line span { position: absolute; left: -2px; bottom: 2px; color: #9a9aa2; font: 18px/1 var(--font); }
+.fillsign-pad-placeholder { position: absolute; left: 0; right: 0; top: 38%; text-align: center; color: #a3a3ab; font: 15px var(--font); pointer-events: none; }
+.fillsign-pad-placeholder[hidden] { display: none; }
+
+.fillsign-fonts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fillsign-font { height: 76px; padding: 0 14px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #ffffff; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.fillsign-font.on { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc-soft); }
+.fillsign-font:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.fillsign-font-sample { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.6; }
+
+.fillsign-drop { display: flex; flex-direction: column; gap: 10px; }
+.fillsign-img-box {
+  position: relative; height: 180px; display: grid; place-items: center; padding: 8px; border-radius: var(--radius);
+  border: 1.5px dashed var(--line);
+  background: repeating-conic-gradient(#f1f1f4 0% 25%, #ffffff 0% 50%) 50% / 16px 16px;
+}
+.fillsign-drop.over .fillsign-img-box { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
+.fillsign-img-canvas { display: block; }
+.fillsign-img-canvas[hidden] { display: none; }
+.fillsign-img-msg { margin: 0; max-width: 360px; text-align: center; color: #6e6e73; font-size: 13px; }
+.fillsign-img-msg[hidden] { display: none; }
+.fillsign-img-controls[hidden] { display: none; }
+.fillsign-strength input[type='range'] { width: 160px; }
+.fillsign-save { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+
+/* ------------------------------------------------------------------ manager */
+
+.fillsign-manage { display: flex; flex-direction: column; gap: 8px; }
+.fillsign-manage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.fillsign-manage-head h3 { margin: 0; font-size: 14px; }
+.fillsign-manage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fillsign-manage-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--panel); }
+.fillsign-paper { height: 70px; display: grid; place-items: center; padding: 6px; background: #ffffff; border-bottom: 1px solid var(--line); }
+.fillsign-paper img { max-width: 100%; max-height: 56px; object-fit: contain; }
+.fillsign-manage-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 4px 4px 8px; }
+.fillsign-icon-btn { width: 28px; height: 28px; padding: 0; }
+.fillsign-icon-btn .ui-icon svg { width: 15px; height: 15px; }
+.fillsign-manage-empty { grid-column: 1 / -1; margin: 0; padding: 8px 0; }
+.fillsign-manage-note { margin: 6px 0 0; }
+
+@media (max-width: 560px) {
+  .fillsign-fonts, .fillsign-manage-grid { grid-template-columns: minmax(0, 1fr); }
+}

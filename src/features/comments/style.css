@@ -1,0 +1,69 @@
+/* ---------------------------------------------------------------- notes & stamps on the page */
+.comments-note { cursor: pointer; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.25)); }
+.comments-note svg, .comments-stamp svg { display: block; pointer-events: none; }
+.comments-note.comments-resolved { opacity: 0.6; }
+.comments-note-check { position: absolute; right: -4px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: #30a46c; box-shadow: 0 0 0 1.5px #fff; }
+.comments-stamp-svg { overflow: visible; }
+.comments-stamp-img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.comments-stamp-missing { display: grid; place-items: center; font-size: 10px; color: var(--danger); outline: 1px dashed var(--danger); }
+
+/* ---------------------------------------------------------------- thread popover */
+.comments-pop { position: absolute; z-index: 70; width: 300px; max-width: calc(100% - 16px); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius, 10px); box-shadow: var(--shadow); padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; cursor: default; }
+.comments-pop.resolved { border-color: color-mix(in srgb, #30a46c 50%, var(--line)); }
+.comments-pop-head { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.comments-pop-badge { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--mut); }
+.comments-pop-badge svg { width: 18px; height: 18px; }
+.comments-pop-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.comments-pop-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.comments-pop-when { color: var(--mut); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comments-pop-icon { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--mut); cursor: pointer; padding: 0; }
+.comments-pop-icon svg { width: 16px; height: 16px; }
+.comments-pop-icon:hover { background: var(--hover); color: var(--ink); }
+.comments-pop-icon:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.comments-pop-icon.on { color: #30a46c; }
+.comments-pop-status { font-size: 12px; color: #2b8a3e; background: color-mix(in srgb, #30a46c 12%, transparent); border-radius: 6px; padding: 4px 8px; }
+.comments-pop-text, .comments-pop-reply { width: 100%; resize: none; min-height: 34px; font: inherit; line-height: 1.4; box-sizing: border-box; }
+.comments-pop-replies { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+.comments-pop-replyitem { display: flex; flex-direction: column; gap: 2px; }
+.comments-pop-replyhead { display: flex; align-items: center; gap: 6px; }
+.comments-pop-replyhead strong { font-size: 12.5px; }
+.comments-pop-replyhead .comments-pop-del { margin-left: auto; width: 22px; height: 22px; opacity: 0; }
+.comments-pop-replyitem:hover .comments-pop-del, .comments-pop-del:focus-visible { opacity: 1; }
+.comments-pop-replytext { white-space: pre-wrap; word-break: break-word; }
+.comments-pop-replybox { display: flex; gap: 6px; align-items: flex-end; }
+.comments-pop-reply { flex: 1; }
+.comments-pop-send { flex: none; }
+.comments-pop-noteicon { width: 18px; height: 18px; }
+
+/* ---------------------------------------------------------------- comments panel */
+.comments-panel { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.comments-tools { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 6px; }
+.comments-row { display: flex; gap: 6px; }
+.comments-filter { flex: 1; min-width: 0; }
+.comments-search { width: 100%; box-sizing: border-box; }
+.comments-count { padding: 0 12px 6px; font-size: 11.5px; color: var(--mut); min-height: 14px; }
+.comments-list { flex: 1; overflow: auto; padding: 0 8px 16px; }
+.comments-empty { text-align: center; color: var(--mut); padding: 28px 16px; font-size: 13px; }
+.comments-empty p { margin: 6px 0; }
+.comments-empty-icon svg { width: 28px; height: 28px; opacity: 0.6; }
+.comments-hint { font-size: 12px; }
+.comments-group { margin-top: 6px; }
+.comments-page { display: flex; justify-content: space-between; align-items: center; margin: 8px 4px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mut); }
+.comments-page span { font-weight: 500; }
+.comments-card { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; font-size: 12.5px; }
+.comments-card:hover { background: var(--hover); }
+.comments-card:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.comments-card.on { border-color: var(--acc); background: var(--acc-soft); }
+.comments-card.resolved { opacity: 0.7; }
+.comments-card.doc { border-style: dashed; }
+.comments-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.comments-card-noteicon { width: 16px; height: 16px; flex: none; }
+.comments-card-dot { width: 10px; height: 10px; flex: none; border-radius: 3px; background: var(--mut); margin: 0 3px; }
+.comments-card-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comments-card-ok { color: #30a46c; flex: none; }
+.comments-card-ok svg { width: 14px; height: 14px; }
+.comments-card-meta { display: flex; gap: 6px; color: var(--mut); font-size: 11.5px; min-width: 0; }
+.comments-card-meta strong { font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comments-card-text { color: var(--ink); white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.comments-card-foot { display: flex; gap: 8px; align-items: center; color: var(--mut); font-size: 11.5px; }
+.comments-card-tag { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }

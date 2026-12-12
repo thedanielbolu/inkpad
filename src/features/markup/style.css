@@ -1,0 +1,8 @@
+/* Text markup (highlight / underline / strike-out / squiggly). The element box ignores the pointer
+   so the per-line hit test decides (multi-line marks do not cover their whole bounding box). */
+.markup-obj { pointer-events: none; }
+.markup-svg { display: block; overflow: visible; pointer-events: none; }
+.markup-preview { position: absolute; pointer-events: none; mix-blend-mode: multiply; opacity: 0.6; outline: 1px dashed var(--acc); z-index: 5; }
+/* Highlight colour layer (between the page canvas and the text layer). */
+.markup-layer { mix-blend-mode: multiply; pointer-events: none; }
+.markup-layer .markup-hl { mix-blend-mode: multiply; }
