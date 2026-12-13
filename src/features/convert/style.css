@@ -1,0 +1,50 @@
+/* Convert: print / export / create-from-images / compress dialogs. */
+.convert-form { gap: 14px; }
+.convert-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.convert-radios { display: flex; flex-direction: column; gap: 6px; }
+.convert-radio { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.convert-radio input[type='radio'] { accent-color: var(--acc); margin: 0; flex: none; }
+.convert-radio > span { white-space: nowrap; }
+.convert-range { flex: 1; max-width: 200px; min-height: 28px; }
+.convert-help-indent { display: block; margin: 2px 0 0 24px; }
+.convert-form .ui-check input[type='checkbox'] { accent-color: var(--acc); }
+
+/* Page order list (Create PDF from Images). */
+.convert-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 500; font-size: 12px; color: var(--mut); }
+.convert-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+.convert-list { list-style: none; margin: 0; padding: 4px; max-height: min(300px, 42vh); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg, var(--panel)); display: flex; flex-direction: column; gap: 2px; }
+.convert-item { display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 6px; background: var(--panel); outline: none; }
+.convert-item:hover { background: var(--hover); }
+.convert-item:focus-visible { box-shadow: 0 0 0 2px var(--acc); }
+.convert-num { width: 20px; text-align: right; color: var(--mut); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+.convert-thumb { width: 40px; height: 40px; object-fit: contain; border-radius: 4px; background: light-dark(#f0f0f3, #1b1b1d); border: 1px solid var(--line); flex: none; }
+.convert-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.convert-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.convert-name small { color: var(--mut); font-size: 11.5px; }
+.convert-actions { display: flex; gap: 2px; flex: none; }
+.convert-icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--mut); }
+.convert-icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.convert-icon-btn:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.convert-icon-btn:disabled { opacity: 0.35; }
+.convert-icon-btn .ui-icon svg { width: 16px; height: 16px; }
+.convert-list-foot { display: flex; justify-content: flex-start; margin-top: 6px; }
+
+/* Compression level choice. */
+.convert-choices { display: flex; flex-direction: column; gap: 8px; }
+.convert-choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.convert-choice:hover { background: var(--hover); }
+.convert-choice:has(input:checked) { border-color: var(--acc); background: var(--acc-soft); }
+.convert-choice input { accent-color: var(--acc); margin: 2px 0 0; flex: none; }
+.convert-choice > span { display: flex; flex-direction: column; gap: 2px; }
+.convert-choice small { color: var(--mut); font-size: 12px; line-height: 1.4; }
+
+/* Compression result. */
+.convert-result { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
+.convert-sizes { display: flex; align-items: center; justify-content: center; gap: 20px; }
+.convert-sizes > div:not(.convert-arrow) { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.convert-sizes small { color: var(--mut); font-size: 12px; }
+.convert-sizes strong { font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.convert-arrow { color: var(--mut); font-size: 20px; }
+.convert-bar { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.convert-bar-fill { height: 100%; background: var(--acc); border-radius: 4px; }
+.convert-saving { text-align: center; color: var(--ink); font-weight: 600; margin: 0 !important; }

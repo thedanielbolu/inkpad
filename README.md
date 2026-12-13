@@ -7,7 +7,7 @@ Read, comment, fill, sign, edit, organize, protect and convert PDFs. Your files 
 
 ## Status
 
-Early development (v0.1). Working today:
+Early development (v0.2). Working today:
 
 - **Core editor**: continuous viewer with zoom, undo/redo, saving that keeps forms, bookmarks and metadata, protected-PDF fallback; desktop app with native menus, Finder "Open with", recent files and safe saving.
 - **Fill & Sign**: drawn / typed / image signatures and initials with a saved library, fill text, checkmarks and other marks, dates.
@@ -15,8 +15,11 @@ Early development (v0.1). Working today:
 - **Edit**: text boxes, edit existing text, images (and paste), white-out, links.
 - **Organize**: page grid with drag-and-drop, insert, blank pages, rotate, delete, duplicate, extract, split, replace, reverse, combine files.
 - **Navigation**: thumbnails, bookmarks (with editing), find with highlights and a results panel, go to page, document properties, attachments.
+- **Forms**: fill interactive PDF forms (values saved as real fields, also in password-protected files), clear / import / export form data, prepare new fields (text, checkbox, radio, dropdown, list, date, signature).
+- **Protect**: true redaction (mark text or areas, Find & Redact with presets for emails, phone, SSN, card numbers…), password protection and removal (AES-256 via qpdf), protected PDFs save losslessly with their security kept, remove hidden information.
+- **Print & Export**: print, export pages as images, text or Word, reduce file size, create PDFs from images (or just open an image).
 
-Next: interactive forms, redaction and passwords, OCR, compare, certificate signatures, watermark / header & footer, export and compression.
+Next: OCR, compare, certificate signatures, watermark / header & footer / crop, start screen and command palette.
 
 ## Features (roadmap)
 

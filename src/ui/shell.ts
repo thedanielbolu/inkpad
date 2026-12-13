@@ -203,7 +203,8 @@ export class Shell {
 
   private renderStrip() {
     const app = this.app;
-    const tools = app.registry.tools.filter((t) => t.mode === app.activeMode || (t.mode === 'all' && app.activeMode !== 'organize'));
+    // The Tools tab is a launcher of actions, so it does not need Select/Hand.
+    const tools = app.registry.tools.filter((t) => t.mode === app.activeMode || (t.mode === 'all' && app.activeMode !== 'organize' && app.activeMode !== 'tools'));
     const btns = tools.map((t) => {
       const b = h('button', {
         class: `strip-tool${app.activeTool === t.id ? ' on' : ''}${t.action ? ' action' : ''}`,
@@ -216,6 +217,7 @@ export class Shell {
     });
     const quick = this.quickProps();
     this.strip.replaceChildren(h('div', { class: 'strip-tools' }, btns), quick || '');
+    this.strip.classList.toggle('strip-launcher', app.activeMode === 'tools');
     this.strip.hidden = !tools.length;
   }
 
