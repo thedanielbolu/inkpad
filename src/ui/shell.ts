@@ -370,7 +370,9 @@ export class Shell {
           custom.addEventListener('input', () => set(s.key, custom.value, true));
           custom.addEventListener('change', () => set(s.key, custom.value, false));
           input = h('div', { class: 'props-swatches' },
-            list.map((c) => h('button', { class: `swatch${String(v).toLowerCase() === c.toLowerCase() ? ' on' : ''}`, style: `--c:${c}`, 'aria-label': c, title: c, onclick: () => set(s.key, c, false) })),
+            list.map((c) => c === 'none'
+              ? h('button', { class: `swatch swatch-none${v === 'none' || !v ? ' on' : ''}`, 'aria-label': 'No colour', title: 'No colour', onclick: () => set(s.key, 'none', false) })
+              : h('button', { class: `swatch${String(v).toLowerCase() === c.toLowerCase() ? ' on' : ''}`, style: `--c:${c}`, 'aria-label': c, title: c, onclick: () => set(s.key, c, false) })),
             custom,
             s.options?.some((o) => o.value === 'none') ? null : null,
           );

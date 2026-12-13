@@ -170,6 +170,17 @@ export function baselineRatio(family: FontFamily, lineHeight: number, bold = fal
   return r;
 }
 
+/** FNV-1a hash of a string or byte array, used to cache embedded images. */
+function hashKey(v: string | Uint8Array): string {
+  let h = 0x811c9dc5;
+  const n = v.length;
+  for (let i = 0; i < n; i++) {
+    h ^= typeof v === 'string' ? v.charCodeAt(i) : v[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return `${typeof v === 'string' ? 's' : 'b'}${n}:${(h >>> 0).toString(36)}`;
+}
+
 /** Cubic-bezier SVG path for an ellipse inscribed in a rect. */
 export function ellipsePath(x: number, y: number, w: number, h: number) {
   const k = 0.5522847498;
@@ -436,7 +447,7 @@ async function makeCtx(
     return f;
   };
   const image = async (s: string | Uint8Array, mime?: string) => {
-    const key = typeof s === 'string' ? s.slice(0, 200) + s.length : `bytes:${s.length}:${s[0]}:${s[s.length - 1]}`;
+    const key = hashKey(s);
     const hit = imageCache.get(key);
     if (hit) return hit;
     let bytes: Uint8Array;

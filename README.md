@@ -7,8 +7,16 @@ Read, comment, fill, sign, edit, organize, protect and convert PDFs. Your files 
 
 ## Status
 
-Early development. Working today: the core editor (continuous viewer with zoom, undo/redo, page rotate/reorder/duplicate, saving that keeps forms, bookmarks and metadata, protected-PDF fallback) and the desktop app shell (native menus, Finder "Open with", recent files, safe saving).
-The feature modules below are being built now: Fill & Sign, Comments, Edit, Organize and Navigation first, then the rest.
+Early development (v0.1). Working today:
+
+- **Core editor**: continuous viewer with zoom, undo/redo, saving that keeps forms, bookmarks and metadata, protected-PDF fallback; desktop app with native menus, Finder "Open with", recent files and safe saving.
+- **Fill & Sign**: drawn / typed / image signatures and initials with a saved library, fill text, checkmarks and other marks, dates.
+- **Comments**: highlight, underline, strike-out, squiggly; sticky notes with replies; stamps; pen, rectangle, ellipse, line, arrow, eraser; Comments panel. Saved as real PDF annotations.
+- **Edit**: text boxes, edit existing text, images (and paste), white-out, links.
+- **Organize**: page grid with drag-and-drop, insert, blank pages, rotate, delete, duplicate, extract, split, replace, reverse, combine files.
+- **Navigation**: thumbnails, bookmarks (with editing), find with highlights and a results panel, go to page, document properties, attachments.
+
+Next: interactive forms, redaction and passwords, OCR, compare, certificate signatures, watermark / header & footer, export and compression.
 
 ## Features (roadmap)
 

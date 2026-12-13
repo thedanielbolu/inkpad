@@ -198,6 +198,9 @@ export class Viewer extends Emitter<ViewerEvents> {
       this.pagesEl.replaceChildren();
       return;
     }
+    // While another view (Organize, Compare) covers the viewer it has no size: keep the current
+    // scale and bitmaps instead of re-rendering everything at a tiny scale.
+    if (this.isHidden()) return;
     const next = this.computeScale();
     const changed = Math.abs(next - this.scale) > 1e-4;
     this.scale = next;
@@ -232,7 +235,13 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   // ------------------------------------------------------------------ rendering
 
+  /** True when the viewer is not displayed (another main view is active). */
+  isHidden() {
+    return this.el.clientWidth === 0 || this.el.offsetParent === null;
+  }
+
   private onIntersect(entries: IntersectionObserverEntry[]) {
+    if (this.isHidden()) return;
     for (const e of entries) {
       const id = (e.target as HTMLElement).dataset.pageId!;
       const pv = this.views.get(id);

@@ -1,0 +1,115 @@
+/* Edit feature: text boxes, edited text, images, white-out, links, format bar. */
+
+.obj-textbox,
+.obj-textedit { cursor: move; }
+
+.edit-text { position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: none; }
+.edit-text-border { position: absolute; inset: 0; border-style: solid; box-sizing: border-box; }
+.edit-line {
+  position: absolute;
+  white-space: pre;
+  margin: 0;
+  padding: 0;
+  letter-spacing: 0;
+  word-spacing: 0;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-synthesis: weight style;
+  text-rendering: geometricPrecision;
+}
+.edit-uline { position: absolute; }
+
+.edit-editor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  margin: 0;
+  outline: none;
+  cursor: text;
+  overflow-wrap: break-word;
+  word-break: normal;
+  letter-spacing: 0;
+  word-spacing: 0;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-synthesis: weight style;
+  text-rendering: geometricPrecision;
+  caret-color: currentColor;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-user-modify: read-write-plaintext-only;
+}
+.obj.edit-editing { cursor: text; }
+.obj.edit-editing.selected { outline: 1.5px dashed var(--acc); outline-offset: 2px; }
+.obj.edit-editing .pv-handle { display: none; }
+
+.edit-cover { position: absolute; pointer-events: none; }
+
+.edit-image { position: absolute; display: block; max-width: none; pointer-events: none; user-select: none; transform-origin: 50% 50%; }
+.edit-image-missing { outline: 1px dashed var(--danger); background: var(--acc-soft); }
+
+.edit-whiteout { box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
+
+.edit-link { outline: 1px dashed var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.edit-link.selected { outline-style: solid; }
+
+.edit-drag-box { position: absolute; pointer-events: none; border: 1px dashed var(--acc); background: var(--acc-soft); }
+.edit-drag-whiteout { background: rgba(255, 255, 255, 0.85); border-style: solid; }
+
+/* Outlines of editable lines while the Edit text tool is active. */
+.edit-line-box { position: absolute; border: 1px dashed color-mix(in srgb, var(--acc) 45%, transparent); border-radius: 2px; pointer-events: none; }
+.edit-line-hover { position: absolute; border: 1.5px solid var(--acc); background: color-mix(in srgb, var(--acc) 8%, transparent); border-radius: 2px; pointer-events: none; }
+
+/* Floating format bar shown while editing text. */
+.edit-bar {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 8px);
+  box-shadow: var(--shadow, 0 4px 16px rgba(0, 0, 0, 0.16));
+  font-size: 12px;
+  user-select: none;
+}
+.edit-bar[hidden] { display: none; }
+.edit-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.edit-bar-btn:hover { background: var(--hover); }
+.edit-bar-btn.on { background: var(--acc-soft); color: var(--acc); }
+.edit-bar-btn:focus-visible,
+.edit-bar-select:focus-visible,
+.edit-bar-size:focus-visible,
+.edit-bar-color:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.edit-bar-btn .ui-icon,
+.edit-bar-btn svg { width: 16px; height: 16px; }
+.edit-bar-glyph { font-weight: 700; font-size: 14px; font-family: Georgia, serif; }
+.edit-bar-select,
+.edit-bar-size {
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  padding: 0 4px;
+}
+.edit-bar-size { width: 52px; }
+.edit-bar-color { width: 28px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.edit-bar-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line); }
