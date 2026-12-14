@@ -290,7 +290,7 @@ class WebPlatform implements Platform {
   }
 
   setDocumentState(o: { title: string; dirty: boolean }) {
-    document.title = `${o.dirty ? '• ' : ''}${o.title ? o.title + ' — ' : ''}Inkpad`;
+    document.title = `${o.dirty ? '• ' : ''}${o.title ? o.title + ' — ' : ''}InkPad`;
   }
   onOpenFiles(cb: (files: OpenedFile[]) => void) {
     this.openCbs.push(cb);

@@ -2,10 +2,10 @@
  * Application chrome: toolbar with mode tabs, tool strip, left panel rail, right properties
  * sidebar, status bar, start screen, keyboard shortcuts, clipboard, drag and drop.
  */
-import { ChevronDown, Menu, PanelLeft, PanelRight, Redo2, Save, Undo2 } from 'lucide-static';
+import { ChevronDown, ChevronRight, Combine, FileText, FolderOpen, Images, Menu, PanelLeft, PanelRight, Redo2, Save, Undo2 } from 'lucide-static';
 import type { App } from '../core/app';
 import { NATIVE_MENU_IDS } from '../core/menu-ids';
-import type { Command, MenuItem, PropSpec } from '../core/registry';
+import type { Command, MenuItem, PropSpec, Tool } from '../core/registry';
 import type { Obj } from '../core/types';
 import { SWATCHES, contextMenu, dialog, dropdown, h, isTyping, matchShortcut, prettyShortcut, svgEl, toast } from '../core/ui';
 import { fmtBytes } from '../core/util';
@@ -49,9 +49,20 @@ export class Shell {
   private redoBtn: HTMLButtonElement;
   private pageSelection: (() => string[]) | null = null;
   private spaceHand: string | null = null;
+  /** Mac app look (Mercury design): floating glass controls over a plain page, content on cards. */
+  readonly mercury: boolean;
+  private modeBar: HTMLElement | null = null;
+  private bubble: HTMLElement | null = null;
+  private launcher: HTMLElement | null = null;
+  private hintMsg: HTMLElement | null = null;
+  private hintTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastMode = '';
 
   constructor(private app: App) {
     const desktop = app.platform.kind === 'desktop';
+    // The Mac app uses the Mercury design; `?ui=mercury` previews it in a browser.
+    this.mercury = desktop || new URLSearchParams(location.search).get('ui') === 'mercury';
+    if (this.mercury) document.documentElement.dataset.ui = 'mercury';
     this.docTitle = h('div', { class: 'tb-title' });
     this.modeTabs = h('nav', { class: 'tb-modes', role: 'tablist', 'aria-label': 'Tool sets' });
     this.zoomLabel = h('button', { class: 'tb-zoom-label', title: 'Zoom', onclick: (e: Event) => this.zoomMenu(e.currentTarget as HTMLElement) }, '100%');
@@ -59,7 +70,7 @@ export class Shell {
     this.redoBtn = h('button', { class: 'tb-btn icon', title: `Redo (${prettyShortcut('Mod+Shift+Z')})`, 'aria-label': 'Redo', html: Redo2, onclick: () => app.run('redo') });
     const menuBtn = h('button', { class: 'tb-btn icon tb-menu', title: 'Menu', 'aria-label': 'Menu', html: Menu, onclick: (e: Event) => this.webMenu(e.currentTarget as HTMLElement) });
     this.toolbar = h('header', { class: 'tb' },
-      h('div', { class: 'tb-left' }, desktop ? null : menuBtn, desktop ? null : h('div', { class: 'tb-brand' }, 'Inkpad'), this.docTitle),
+      h('div', { class: 'tb-left' }, desktop ? null : menuBtn, desktop ? null : h('div', { class: 'tb-brand' }, 'InkPad'), this.docTitle),
       this.modeTabs,
       h('div', { class: 'tb-right' },
         this.undoBtn, this.redoBtn,
@@ -94,11 +105,38 @@ export class Shell {
       ),
       this.hintEl, this.infoEl,
     );
-    this.root = h('div', { class: 'app', dataset: { platform: app.platform.kind, os: app.platform.os } },
-      this.toolbar, this.strip,
-      h('div', { class: 'main' }, this.rail, this.left, this.stage, this.right),
-      this.status,
-    );
+    if (this.mercury) {
+      const zoomOut = h('button', { class: 'tb-btn icon', 'aria-label': 'Zoom out', title: 'Zoom out', onclick: () => app.run('zoom-out'), html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>' });
+      const zoomIn = h('button', { class: 'tb-btn icon', 'aria-label': 'Zoom in', title: 'Zoom in', onclick: () => app.run('zoom-in'), html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>' });
+      this.toolbar = h('header', { class: 'tb' },
+        h('div', { class: 'tb-left' }, h('button', { class: 'm-gbtn m-glass', title: 'Sidebar', 'aria-label': 'Show or hide the sidebar', html: PanelLeft, onclick: () => this.toggleLeft() })),
+        this.docTitle,
+        h('div', { class: 'tb-right' },
+          h('div', { class: 'm-gpair m-glass' }, this.undoBtn, this.redoBtn),
+          h('div', { class: 'm-gpair m-glass tb-zoom' }, zoomOut, this.zoomLabel, zoomIn),
+          h('button', { class: 'm-gbtn m-glass', title: 'Inspector', 'aria-label': 'Show or hide the inspector', html: PanelRight, onclick: () => this.toggleRight() }),
+          h('button', { class: 'm-gsave m-glass', title: `Save (${prettyShortcut('Mod+S')})`, onclick: () => app.run('save') }, 'Save'),
+        ),
+      );
+      this.bubble = h('div', { class: 'm-bubble', 'aria-hidden': 'true' });
+      this.modeBar = h('nav', { class: 'm-modebar m-glass', role: 'tablist', 'aria-label': 'Tool sets' });
+      this.modeBar.addEventListener('keydown', (e) => this.modeBarKey(e));
+      this.hintMsg = h('div', { class: 'm-message m-glass', role: 'status', 'aria-live': 'polite', dataset: { shown: 'false' } });
+      this.launcher = h('div', { class: 'm-launcher', hidden: true });
+      this.strip.classList.add('m-glass', 'm-palette');
+      this.status.classList.add('m-glass', 'm-status');
+      this.stage.append(this.launcher, this.strip, this.hintMsg, this.status, this.modeBar);
+      this.root = h('div', { class: 'app', dataset: { platform: app.platform.kind, os: app.platform.os, ui: 'mercury' } },
+        this.toolbar,
+        h('div', { class: 'main' }, h('div', { class: 'm-leftcard' }, this.rail, this.left), this.stage, this.right),
+      );
+    } else {
+      this.root = h('div', { class: 'app', dataset: { platform: app.platform.kind, os: app.platform.os } },
+        this.toolbar, this.strip,
+        h('div', { class: 'main' }, this.rail, this.left, this.stage, this.right),
+        this.status,
+      );
+    }
     if (app.settings.get('ui.rightHidden', false)) this.right.hidden = true;
   }
 
@@ -194,11 +232,104 @@ export class Shell {
 
   private renderModes() {
     const app = this.app;
+    if (this.modeBar && this.bubble) {
+      const items = app.registry.modes.map((m) => {
+        const on = app.activeMode === m.id;
+        return h('button', { class: `m-mode${on ? ' on' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false', tabIndex: on ? 0 : -1, dataset: { mode: m.id }, title: m.label, onclick: () => app.setMode(m.id) },
+          m.icon ? svgEl(m.icon, 'ui-icon m-mode-icon') : null,
+          h('span', { class: 'm-mode-label' }, m.label),
+        );
+      });
+      this.modeBar.replaceChildren(this.bubble, ...items);
+      const changed = this.lastMode !== '' && this.lastMode !== app.activeMode;
+      this.lastMode = app.activeMode;
+      requestAnimationFrame(() => this.placeBubble(changed));
+      return;
+    }
     this.modeTabs.replaceChildren(
       ...app.registry.modes.map((m) =>
         h('button', { class: `tb-mode${app.activeMode === m.id ? ' on' : ''}`, role: 'tab', 'aria-selected': app.activeMode === m.id ? 'true' : 'false', onclick: () => app.setMode(m.id) }, m.label),
       ),
     );
+  }
+
+  /** Slide the mode bar's bubble to the selected mode (Mercury). */
+  private placeBubble(bounce = false) {
+    const bar = this.modeBar, bubble = this.bubble;
+    if (!bar || !bubble) return;
+    const on = bar.querySelector<HTMLElement>('.m-mode.on');
+    if (!on) return;
+    const first = !bubble.style.width;
+    if (first) bubble.classList.add('m-still');
+    bubble.style.width = `${on.offsetWidth}px`;
+    bubble.style.transform = `translateX(${on.offsetLeft}px)`;
+    if (first) requestAnimationFrame(() => bubble.classList.remove('m-still'));
+    else if (bounce) {
+      const icon = on.querySelector('.m-mode-icon');
+      icon?.classList.remove('m-bounce');
+      void (icon as HTMLElement | null)?.offsetWidth;
+      icon?.classList.add('m-bounce');
+    }
+  }
+
+  private modeBarKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    const modes = this.app.registry.modes;
+    const i = modes.findIndex((m) => m.id === this.app.activeMode);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? modes.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + modes.length) % modes.length;
+    this.app.setMode(modes[next].id);
+    requestAnimationFrame(() => this.modeBar?.querySelector<HTMLElement>('.m-mode.on')?.focus());
+  }
+
+  /** The Tools tab in the Mac app: every action as rows on cards, grouped by area. */
+  private renderLauncher(tools: Tool[]) {
+    const el = this.launcher;
+    if (!el) return;
+    const groupOf = (id: string) =>
+      id.startsWith('fillsign') ? 'Fill & sign'
+      : id.startsWith('forms') ? 'Forms'
+      : id.startsWith('edit') ? 'Edit'
+      : id.startsWith('organize') ? 'Pages'
+      : id.startsWith('convert') ? 'Export & print'
+      : id.startsWith('protect') || id.startsWith('tools-') ? 'Protect'
+      : id.startsWith('navigate') ? 'Navigate'
+      : 'More';
+    const order = ['Pages', 'Edit', 'Fill & sign', 'Forms', 'Export & print', 'Protect', 'Navigate', 'More'];
+    const tiles = ['blue', 'orange', 'purple', 'green', 'red'];
+    const groups = new Map<string, Tool[]>();
+    for (const t of tools) {
+      const g = groupOf(t.id);
+      groups.set(g, [...(groups.get(g) || []), t]);
+    }
+    const sections = order.filter((g) => groups.has(g)).map((g, gi) =>
+      h('section', { class: 'm-section' },
+        h('h3', { class: 'm-section-label' }, g),
+        h('div', { class: 'm-card' },
+          groups.get(g)!.map((t) => h('button', { class: 'm-row', onclick: () => this.app.setTool(t.id) },
+            h('span', { class: `m-tile m-tile-${tiles[gi % tiles.length]}`, html: t.icon }),
+            h('span', { class: 'm-row-title' }, t.label),
+            t.shortcut ? h('span', { class: 'm-row-end' }, prettyShortcut(t.shortcut)) : null,
+            svgEl(ChevronRight, 'ui-icon m-chevron'),
+          )),
+        ),
+      ),
+    );
+    el.replaceChildren(h('div', { class: 'm-launcher-grid' }, sections));
+  }
+
+  /** Short glass message over the page (Mercury). */
+  showMessage(text: string, ms = 3200) {
+    const m = this.hintMsg;
+    if (!m) return;
+    clearTimeout(this.hintTimer);
+    if (!text) {
+      m.dataset.shown = 'false';
+      return;
+    }
+    m.textContent = text;
+    m.dataset.shown = 'true';
+    this.hintTimer = setTimeout(() => (m.dataset.shown = 'false'), ms);
   }
 
   private renderStrip() {
@@ -217,6 +348,13 @@ export class Shell {
     });
     const quick = this.quickProps();
     this.strip.replaceChildren(h('div', { class: 'strip-tools' }, btns), quick || '');
+    if (this.mercury && this.launcher) {
+      const launch = app.activeMode === 'tools';
+      this.launcher.hidden = !launch;
+      if (launch) this.renderLauncher(tools);
+      this.strip.hidden = launch || !tools.length;
+      return;
+    }
     this.strip.classList.toggle('strip-launcher', app.activeMode === 'tools');
     this.strip.hidden = !tools.length;
   }
@@ -430,12 +568,13 @@ export class Shell {
 
   private renderHome() {
     if (this.home.childElementCount) return;
+    if (this.mercury) return this.renderMercuryHome();
     const app = this.app;
     const open = h('button', { class: 'ui-btn ui-btn-primary home-open', onclick: () => app.run('open') }, 'Open a PDF…');
     const recent = h('ul', { class: 'home-recent' });
     this.home.append(
       h('div', { class: 'home-card' },
-        h('h1', null, 'Inkpad'),
+        h('h1', null, 'InkPad'),
         h('p', null, 'Open a PDF to read, comment, fill, sign, edit and organize it. Everything stays on your device.'),
         open,
         h('p', { class: 'home-drop' }, 'or drop files anywhere in this window'),
@@ -451,6 +590,48 @@ export class Shell {
           if (f) await app.openFiles([f]);
           else toast(`“${r.name}” could not be found.`, { kind: 'error' });
         } }, r.name)));
+      }
+    });
+  }
+
+  /** Start screen in the Mercury style: large icon and name, then cards of rows. */
+  private renderMercuryHome() {
+    const app = this.app;
+    const row = (icon: string, tile: string, title: string, run: () => void, accent = false) =>
+      h('button', { class: `m-row${accent ? ' m-row-accent' : ''}`, onclick: run },
+        h('span', { class: `m-tile m-tile-${tile}`, html: icon }),
+        h('span', { class: 'm-row-title' }, title),
+        svgEl(ChevronRight, 'ui-icon m-chevron'),
+      );
+    const actions = [row(FolderOpen, 'blue', 'Open a PDF…', () => app.run('open'), true)];
+    if (app.registry.commands.has('combine')) actions.push(row(Combine, 'orange', 'Combine Files…', () => app.run('combine')));
+    if (app.registry.commands.has('create-from-images')) actions.push(row(Images, 'green', 'Create PDF from Images…', () => app.run('create-from-images')));
+    const recentCard = h('div', { class: 'm-card' });
+    const recentSection = h('section', { class: 'm-section', hidden: true }, h('h3', { class: 'm-section-label' }, 'Recent'), recentCard);
+    this.home.append(
+      h('div', { class: 'm-home' },
+        h('div', { class: 'm-home-head' },
+          h('img', { class: 'm-home-icon', src: './icon.svg', alt: '' }),
+          h('h1', { class: 'm-app-name' }, 'InkPad'),
+          h('p', { class: 'm-status-line' }, 'by Nidelabs'),
+        ),
+        h('section', { class: 'm-section' }, h('div', { class: 'm-card' }, actions)),
+        recentSection,
+        h('p', { class: 'm-detail m-home-drop' }, 'Or drop PDFs anywhere in this window.'),
+      ),
+    );
+    void app.platform.getRecent().then((list) => {
+      if (!list.length) return;
+      recentSection.hidden = false;
+      for (const r of list.slice(0, 8)) {
+        recentCard.append(h('button', { class: 'm-row m-item', title: r.path, onclick: async () => {
+          const f = await app.platform.readPath(r.path);
+          if (f) await app.openFiles([f]);
+          else toast(`“${r.name}” can’t be found. It may have been moved or deleted.`, { kind: 'error' });
+        } },
+          h('span', { class: 'm-item-icon', html: FileText }),
+          h('span', { class: 'm-item-text' }, h('span', { class: 'm-row-title' }, r.name), h('span', { class: 'm-detail' }, r.path.replace(/\/[^/]+$/, '').replace(/^\/Users\/[^/]+/, '~'))),
+        ));
       }
     });
   }
@@ -498,8 +679,11 @@ export class Shell {
       this.renderStrip();
       this.renderProps();
       this.hintEl.textContent = app.tool()?.hint || '';
+      const t = app.tool();
+      if (this.mercury && t && t.id !== 'select' && t.id !== 'hand') this.showMessage(t.hint || '');
     });
     app.on('view', () => this.updateViews());
+    if (this.modeBar) new ResizeObserver(() => this.placeBubble()).observe(this.modeBar);
     app.on('registry', () => {
       this.renderModes();
       this.renderStrip();
@@ -547,7 +731,7 @@ export class Shell {
       if (window.getSelection()?.toString()) return;
       if (app.viewer.copySelection()) {
         e.preventDefault();
-        e.clipboardData?.setData('text/plain', `${st.selection.length} item(s) copied from Inkpad`);
+        e.clipboardData?.setData('text/plain', `${st.selection.length} item(s) copied from InkPad`);
       }
     });
     document.addEventListener('cut', (e) => {

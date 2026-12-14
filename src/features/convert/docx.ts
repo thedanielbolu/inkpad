@@ -110,7 +110,7 @@ export function buildDocx(o: DocxOptions): Uint8Array {
     ),
     'docProps/core.xml': strToU8(
       `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
-        `<dc:title>${xmlText(o.title || '')}</dc:title><dc:creator>Inkpad</dc:creator>` +
+        `<dc:title>${xmlText(o.title || '')}</dc:title><dc:creator>InkPad</dc:creator>` +
         `<dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</dcterms:created>` +
         `</cp:coreProperties>`,
     ),

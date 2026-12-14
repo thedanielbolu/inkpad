@@ -211,7 +211,7 @@ export async function compressDocument(app: App) {
   const body = h(
     'div',
     { class: 'ui-form' },
-    h('p', { class: 'ui-intro' }, 'Inkpad saves a smaller copy. Your open document is not changed.'),
+    h('p', { class: 'ui-intro' }, 'InkPad saves a smaller copy. Your open document is not changed.'),
     h(
       'div',
       { class: 'convert-choices', role: 'radiogroup', 'aria-label': 'Compression level' },
@@ -253,7 +253,7 @@ export async function compressDocument(app: App) {
   if (bytes.length >= reference) {
     await app.ui.dialog({
       title: 'Reduce File Size',
-      body: h('p', null, `This PDF is already compact (${fmtBytes(reference)}). Inkpad could not make it any smaller${level === 'optimize' ? '. Try “Reduce images” for documents with photos or scans.' : '.'}`),
+      body: h('p', null, `This PDF is already compact (${fmtBytes(reference)}). InkPad could not make it any smaller${level === 'optimize' ? '. Try “Reduce images” for documents with photos or scans.' : '.'}`),
       actions: [{ label: 'OK', primary: true }],
     }).result;
     return;

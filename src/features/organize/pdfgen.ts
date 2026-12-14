@@ -11,8 +11,8 @@ import { looksLikePdf, sniffImage, stripExt } from '../../core/util';
 export async function blankPdf(w: number, h: number): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.addPage([w, h]);
-  doc.setCreator('Inkpad');
-  doc.setProducer('Inkpad');
+  doc.setCreator('InkPad');
+  doc.setProducer('InkPad');
   return doc.save();
 }
 
@@ -56,7 +56,7 @@ export async function imageToPdf(bytes: Uint8Array, nameHint = 'image'): Promise
   const page = doc.addPage([w, h]);
   page.drawImage(img, { x: 0, y: 0, width: w, height: h });
   doc.setTitle(stripExt(nameHint));
-  doc.setCreator('Inkpad');
+  doc.setCreator('InkPad');
   return doc.save();
 }
 
@@ -107,8 +107,8 @@ export async function mergeFiles(app: App, files: OpenedFile[], onProgress?: (f:
     pages.forEach((p) => out.addPage(p));
     await new Promise((r) => setTimeout(r, 0));
   }
-  out.setCreator('Inkpad');
-  out.setProducer('Inkpad');
+  out.setCreator('InkPad');
+  out.setProducer('InkPad');
   onProgress?.(1, 'Finishing');
   return out.save();
 }

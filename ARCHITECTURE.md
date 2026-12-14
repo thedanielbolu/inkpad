@@ -1,6 +1,6 @@
-# Inkpad architecture
+# InkPad architecture
 
-Inkpad is one TypeScript web app (Vite) that runs in the browser and inside an Electron shell for
+InkPad is one TypeScript web app (Vite) that runs in the browser and inside an Electron shell for
 the desktop app. pdf.js renders and extracts text; pdf-lib writes PDFs. Everything runs locally.
 
 ```

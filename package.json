@@ -1,9 +1,9 @@
 {
   "name": "inkpad",
-  "productName": "Inkpad",
-  "version": "0.2.0",
-  "description": "A fast, private PDF editor and signer for Mac and the web.",
-  "author": "thedanielbolu",
+  "productName": "InkPad",
+  "version": "0.3.0",
+  "description": "InkPad by Nidelabs: a fast, private PDF editor and signer for Mac.",
+  "author": "Nidelabs",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -50,9 +50,9 @@
     "vitest": "^4.1.12"
   },
   "build": {
-    "appId": "com.thedanielbolu.inkpad",
-    "productName": "Inkpad",
-    "copyright": "Copyright \u00a9 2026 thedanielbolu",
+    "appId": "com.nidelabs.inkpad",
+    "productName": "InkPad",
+    "copyright": "Copyright \u00a9 2026 Nidelabs",
     "directories": {
       "output": "release",
       "buildResources": "build"

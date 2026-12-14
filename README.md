@@ -1,13 +1,15 @@
-<p align="center"><img src="build/icon.png" width="112" alt="Inkpad icon"></p>
+<p align="center"><img src="build/icon.png" width="112" alt="InkPad icon"></p>
 
-<h1 align="center">Inkpad</h1>
+<h1 align="center">InkPad</h1>
+
+<p align="center"><strong>by Nidelabs</strong></p>
 
 <p align="center">A fast, private PDF editor for Mac (and Windows, Linux and the web).<br>
 Read, comment, fill, sign, edit, organize, protect and convert PDFs. Your files never leave your device.</p>
 
 ## Status
 
-Early development (v0.2). Working today:
+Early development (v0.3). The Mac app uses Nidelabs' Mercury design: content on plain cards, floating glass controls (tool palette, mode bar with a sliding bubble), one accent colour, light and dark. Working today:
 
 - **Core editor**: continuous viewer with zoom, undo/redo, saving that keeps forms, bookmarks and metadata, protected-PDF fallback; desktop app with native menus, Finder "Open with", recent files and safe saving.
 - **Fill & Sign**: drawn / typed / image signatures and initials with a saved library, fill text, checkmarks and other marks, dates.
@@ -40,14 +42,14 @@ Everything runs locally. The only network request is the optional one-time downl
 
 ### Mac app
 
-Download the latest `.dmg` from [Releases](https://github.com/thedanielbolu/inkpad/releases), open it and drag **Inkpad** to Applications.
-The app is not notarized yet, so the first time: right-click Inkpad in Applications → **Open** → **Open**.
+Download the latest `.dmg` from [Releases](https://github.com/thedanielbolu/inkpad/releases), open it and drag **InkPad** to Applications.
+The app is not notarized yet, so the first time: right-click InkPad in Applications → **Open** → **Open**.
 
 Or build it yourself:
 
 ```bash
 npm install
-npm run dist:mac        # creates release/Inkpad-<version>-arm64.dmg (and x64)
+npm run dist:mac        # creates release/InkPad-<version>-arm64.dmg (and x64)
 ```
 
 ### Web app
@@ -75,4 +77,4 @@ The code is organised as a small core (document model, viewer, export engine, de
 
 ## License
 
-MIT © thedanielbolu
+MIT © Nidelabs
