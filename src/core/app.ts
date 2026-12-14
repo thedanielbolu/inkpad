@@ -312,7 +312,13 @@ export class App extends Emitter<AppEvents> {
       if (file.path) this.platform.addRecent(file.path);
       this.store.emit('change', { structure: true, pages: 'all', meta: true });
       this.store.emit('doc');
-      if (src.encrypted) ui.toast('This PDF is protected. You can view and mark it up; saving keeps edits but may store pages as images unless you remove the protection.', { kind: 'warn', ms: 8000 });
+      if (src.encrypted)
+        ui.toast(
+          this.registry.exportHooks.some((h) => h.prepareSource && /protect/.test(h.id))
+            ? 'This PDF is password protected. Your changes will be saved with the same protection (Protect › Remove Password to save it without).'
+            : 'This PDF is protected. You can view and mark it up; saving keeps edits but may store pages as images unless you remove the protection.',
+          { kind: 'info', ms: 7000 },
+        );
       return true;
     } finally {
       this.busy = false;

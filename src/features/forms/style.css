@@ -1,0 +1,130 @@
+/* Forms: pdf.js annotation layer used for filling, and the prepared-field boxes (object type 'formfield'). */
+
+/* ------------------------------------------------------------------ filling layer */
+
+/* The layer box itself never takes the pointer: only the widgets do, so empty areas reach the tools
+   and the text layer underneath. */
+.pv-layer-forms { pointer-events: none !important; }
+
+.annotationLayer.forms-annot {
+  --annotation-unfocused-field-background: none;
+  --annotation-unfocused-field-filter: none;
+  --input-hover-border-color: rgb(37 99 235 / 0.75);
+  --input-focus-border-color: rgb(37 99 235);
+  --input-focus-outline: none;
+}
+
+/* "Highlight fields" (Acrobat-like light blue). */
+.forms-hl .annotationLayer.forms-annot {
+  --annotation-unfocused-field-background: linear-gradient(rgb(204 215 255 / 0.8), rgb(204 215 255 / 0.8));
+  --annotation-unfocused-field-filter: url("data:image/svg+xml;charset=UTF-8,<svg xmlns='http://www.w3.org/2000/svg'><filter id='formsFillableField' x='0%' y='0%' width='100%' height='100%' color-interpolation-filters='sRGB'><feFlood flood-color='rgb(0,54,255)' flood-opacity='0.16' result='f'/><feComposite in='f' in2='SourceGraphic' operator='over'/></filter></svg>#formsFillableField");
+}
+
+/* The toggle's strip button shows its state. */
+.forms-hl .strip-tool[data-tool='forms-highlight-fields'] {
+  background: var(--acc-soft);
+  color: var(--acc);
+}
+
+/* Required fields: a thin red outline (always visible, like Acrobat's required-field border). */
+.annotationLayer.forms-annot .textWidgetAnnotation :is(input, textarea):required,
+.annotationLayer.forms-annot .choiceWidgetAnnotation select:required,
+.annotationLayer.forms-annot .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:required {
+  outline: 1.5px solid #e5484d;
+  outline-offset: -1px;
+}
+
+.annotationLayer.forms-annot .textWidgetAnnotation :is(input, textarea):focus,
+.annotationLayer.forms-annot .choiceWidgetAnnotation select:focus {
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 0.25);
+}
+
+/* Hosts of own-canvas annotations (sticky notes...) are display-only. */
+.annotationLayer.forms-annot section.forms-canvas-host { pointer-events: none !important; }
+
+/* Fields are interactive with Select, Hand and Select-text; every other tool draws over them. */
+.viewer:not([data-tool='select']):not([data-tool='hand']):not([data-tool='text-select']) .annotationLayer.forms-annot section {
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ prepared fields (design time) */
+
+.forms-ff {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  outline: 1px dashed var(--acc);
+  outline-offset: 0;
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+  font-family: Helvetica, Arial, 'Liberation Sans', sans-serif;
+  color: #111;
+  overflow: visible;
+  pointer-events: none;
+}
+.forms-ff.forms-ff-fill { background: #fff; }
+.forms-ff.forms-ff-border { border-style: solid; border-color: #404040; }
+.forms-ff.forms-ff-req { outline-color: #e5484d; }
+
+.forms-ff-val {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  line-height: 1.15;
+}
+.forms-ff-val.forms-ff-multi { align-items: flex-start; white-space: pre-wrap; overflow-wrap: anywhere; }
+.forms-ff-val > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: clip; }
+.forms-ff-ph { color: color-mix(in srgb, var(--acc) 75%, #333); opacity: 0.85; font-style: italic; }
+/* A dropdown default that matches no option (it will not be saved). */
+.forms-ff-invalid { color: #e5484d; text-decoration: line-through wavy #e5484d; text-decoration-thickness: 1px; }
+
+.forms-ff-chev {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #555;
+}
+.forms-ff-chev svg { width: 100%; height: 100%; }
+
+.forms-ff-list { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; }
+.forms-ff-list > div { white-space: pre; overflow: hidden; flex: 0 0 auto; }
+.forms-ff-list > div.on { background: rgb(37 99 235 / 0.85); color: #fff; }
+
+.forms-ff-mark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #111; }
+.forms-ff-mark svg { width: 80%; height: 80%; }
+.forms-ff.forms-ff-round { border-radius: 50%; }
+.forms-ff-dot { width: 46%; height: 46%; border-radius: 50%; background: #111; }
+
+.forms-ff-sig { position: absolute; inset: 0; display: flex; align-items: center; gap: 0.4em; padding: 0 0.5em; color: color-mix(in srgb, var(--acc) 80%, #333); overflow: hidden; white-space: nowrap; }
+.forms-ff-sig svg { flex: 0 0 auto; width: 1.3em; height: 1.3em; }
+
+/* Name chip shown above a field on hover / when selected (always for small boxes it would not fit in). */
+.forms-ff-chip {
+  position: absolute;
+  left: -1px;
+  bottom: 100%;
+  margin-bottom: 2px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--acc);
+  color: #fff;
+  font: 600 10px/16px system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-style: normal;
+  display: none;
+  pointer-events: none;
+  z-index: 1;
+}
+.obj.selected .forms-ff-chip,
+.obj:hover .forms-ff-chip { display: block; }
+
+/* ------------------------------------------------------------------ dialogs */
+
+.forms-dialog-note { color: var(--mut); font-size: 12px; margin: 0; }

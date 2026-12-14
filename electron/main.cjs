@@ -466,7 +466,7 @@ if (!gotLock) {
       return net.fetch(pathToFileURL(file).toString());
     });
     buildMenu();
-    const argvFiles = process.argv.slice(isMac ? 2 : 1).filter((a) => OPENABLE.test(a) && !a.startsWith('-'));
+    const argvFiles = process.argv.slice(1).filter((a) => OPENABLE.test(a) && !a.startsWith('-'));
     const fromArgs = (await Promise.all(argvFiles.map(readEntry))).filter(Boolean);
     const initial = [...launchFiles, ...fromArgs];
     launchFiles = [];

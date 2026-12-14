@@ -70,6 +70,11 @@ svg { flex: none; }
 /* ------------------------------------------------------------------ tool strip */
 .strip { display: flex; align-items: center; gap: 12px; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--line); min-height: 50px; overflow-x: auto; scrollbar-width: none; }
 .strip-tools { display: flex; gap: 2px; }
+/* The Tools tab can hold many actions: wrap them into rows instead of hiding them off-screen. */
+.strip-launcher { overflow-x: visible; padding: 6px 10px; }
+.strip-launcher .strip-tools { flex-wrap: wrap; row-gap: 4px; }
+.strip-launcher .strip-tool { width: 92px; }
+.strip-launcher .strip-tool span:last-child { white-space: normal; text-align: center; line-height: 1.2; }
 .strip-tool { border: 0; background: none; border-radius: 8px; padding: 4px 8px; min-width: 56px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--ink); white-space: nowrap; }
 .strip-tool svg { width: 20px; height: 20px; }
 .strip-tool:hover { background: var(--hover); }
