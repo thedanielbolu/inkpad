@@ -402,7 +402,7 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
   if (meta.author !== undefined) out.setAuthor(meta.author);
   if (meta.subject !== undefined) out.setSubject(meta.subject);
   if (meta.keywords !== undefined) out.setKeywords(meta.keywords.split(/[,;]\s*/).filter(Boolean));
-  out.setProducer('Inkpad');
+  out.setProducer('InkPad');
   out.setModificationDate(new Date());
   for (const hk of hooks) await hk.finalizeDoc?.(out, opts, app);
   progress(1, 'Writing file');

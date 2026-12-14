@@ -19,6 +19,8 @@ export interface Mode {
   view?: string;
   /** Tool to activate when entering the mode (default 'select'). */
   defaultTool?: string;
+  /** SVG icon (used by the Mac app's floating mode bar). */
+  icon?: string;
 }
 
 /** Pointer event delivered to the active tool, in page display coordinates (scale 1). */

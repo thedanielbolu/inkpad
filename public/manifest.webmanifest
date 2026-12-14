@@ -1,6 +1,6 @@
 {
-  "name": "Inkpad",
-  "short_name": "Inkpad",
+  "name": "InkPad",
+  "short_name": "InkPad",
   "description": "A fast, private PDF editor and signer.",
   "start_url": "./",
   "scope": "./",

@@ -160,7 +160,7 @@ async function decryptSource(src: Source, bytes: Uint8Array): Promise<Uint8Array
   }
 }
 
-/** Every file Inkpad writes out keeps the protection (unless the caller opts out); print and preview never. */
+/** Every file InkPad writes out keeps the protection (unless the caller opts out); print and preview never. */
 export function wantsProtection(opts: ExportOptions) {
   if (opts.purpose === 'print' || opts.purpose === 'preview') return false;
   return opts.protect !== false;

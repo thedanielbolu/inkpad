@@ -1,4 +1,4 @@
-// Inkpad desktop shell (Electron main process).
+// InkPad desktop shell (Electron main process).
 // One window per document. The renderer is the same web app as the browser build; this file adds
 // native menus, file dialogs, "Open with" / Finder integration, recent files and safe saving.
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
@@ -78,16 +78,17 @@ function stateOf(sender) {
 
 function createWindow(files = []) {
   const win = new BrowserWindow({
-    ...(process.env.INKPAD_SMOKE ? { x: -4000, y: -4000 } : {}),
+    ...(process.env.INKPAD_SMOKE && !process.env.INKPAD_SHOT ? { x: -4000, y: -4000 } : {}),
     width: 1320,
     height: 900,
-    minWidth: 760,
+    minWidth: 820,
     minHeight: 500,
     show: false,
-    title: 'Inkpad',
+    title: 'InkPad',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 16 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e20' : '#f5f5f7',
+    // Traffic lights centred in the 52 px top strip (Mercury `size-top`).
+    trafficLightPosition: { x: 20, y: 19 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#010002' : '#f0f0f5',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -100,6 +101,11 @@ function createWindow(files = []) {
   windows.set(win.id, s);
   win.once('ready-to-show', () => {
     if (!process.env.INKPAD_SMOKE) win.show();
+    else if (process.env.INKPAD_SHOT) {
+      // Capture needs a painted window: show it fully transparent and without focus.
+      win.setOpacity(0);
+      win.showInactive();
+    }
   });
   if (process.env.INKPAD_SMOKE) {
     win.webContents.on('console-message', (e) => {
@@ -238,7 +244,7 @@ ipcMain.on('doc:state', (e, o) => {
   if (!s) return;
   s.dirty = !!o.dirty;
   s.hasDoc = !!o.title || s.pending.length > 0;
-  s.win.setTitle(o.title ? `${o.title}${!isMac && o.dirty ? ' •' : ''} — Inkpad` : 'Inkpad');
+  s.win.setTitle(o.title ? `${o.title}${!isMac && o.dirty ? ' •' : ''} — InkPad` : 'InkPad');
   if (isMac) {
     s.win.setDocumentEdited(!!o.dirty);
     s.win.setRepresentedFilename(o.path || '');
@@ -283,6 +289,14 @@ async function smokeCheck(s) {
       `({ app: !!document.querySelector('.app'), pages: window.inkpad?.store?.pages?.length ?? -1, canvases: [...document.querySelectorAll('.pv-canvas')].filter(c => c.width > 0).length, title: document.title, errors: window.__inkpadErrors || [] })`,
     );
     console.log('SMOKE', res.app ? 'OK' : 'FAIL', JSON.stringify(res));
+    // INKPAD_SHOT=/path.png captures the window (after running INKPAD_SHOT_JS, if given) for visual checks.
+    if (process.env.INKPAD_SHOT) {
+      if (process.env.INKPAD_SHOT_JS) await s.win.webContents.executeJavaScript(process.env.INKPAD_SHOT_JS).catch((e) => console.log('SHOT_JS failed', e.message));
+      await new Promise((r) => setTimeout(r, Number(process.env.INKPAD_SHOT_WAIT || 1500)));
+      const img = await s.win.webContents.capturePage();
+      await fs.writeFile(process.env.INKPAD_SHOT, img.toPNG());
+      console.log('SHOT', process.env.INKPAD_SHOT, JSON.stringify(img.getSize()));
+    }
     app.exit(res.app ? 0 : 1);
   } catch (err) {
     console.log('SMOKE FAIL', err && err.message);
@@ -300,9 +314,9 @@ function buildMenu() {
   const template = [
     ...(isMac
       ? [{
-          label: 'Inkpad',
+          label: 'InkPad',
           submenu: [
-            item('About Inkpad', 'about'),
+            { role: 'about', label: 'About InkPad' },
             { type: 'separator' },
             item('Settings…', 'preferences', 'Cmd+,'),
             { type: 'separator' },
@@ -432,8 +446,8 @@ function buildMenu() {
       role: 'help',
       submenu: [
         item('Keyboard Shortcuts', 'shortcuts', 'CmdOrCtrl+/'),
-        ...(isMac ? [] : [item('About Inkpad', 'about')]),
-        { label: 'Inkpad on GitHub', click: () => shell.openExternal('https://github.com/thedanielbolu/inkpad') },
+        ...(isMac ? [] : [item('About InkPad', 'about')]),
+        { label: 'InkPad on GitHub', click: () => shell.openExternal('https://github.com/thedanielbolu/inkpad') },
       ],
     },
   ];
@@ -442,7 +456,11 @@ function buildMenu() {
 
 // ------------------------------------------------------------------ app lifecycle
 
-const gotLock = app.requestSingleInstanceLock();
+// Test runs (INKPAD_SMOKE) use their own profile and skip the single-instance lock, so they never
+// hand off to, or disturb, a copy of InkPad the user has open.
+if (process.env.INKPAD_SMOKE) app.setPath('userData', path.join(require('node:os').tmpdir(), `inkpad-smoke-${process.pid}`));
+if (process.env.INKPAD_SMOKE && process.env.INKPAD_THEME) nativeTheme.themeSource = process.env.INKPAD_THEME;
+const gotLock = process.env.INKPAD_SMOKE ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
@@ -455,6 +473,14 @@ if (!gotLock) {
   app.on('open-file', (e, p) => {
     e.preventDefault();
     void openPaths([p]);
+  });
+
+  app.setAboutPanelOptions({
+    applicationName: 'InkPad',
+    applicationVersion: app.getVersion(),
+    copyright: 'Copyright © 2026 Nidelabs',
+    credits: 'A fast, private PDF editor. Your files stay on your Mac.',
+    website: 'https://github.com/thedanielbolu/inkpad',
   });
 
   app.whenReady().then(async () => {

@@ -585,7 +585,7 @@ const SAFE_URL = /^(https?:|mailto:)/i;
 async function openExternal(app: App, url: string) {
   const u = String(url || '').trim();
   if (!SAFE_URL.test(u)) {
-    app.ui.toast('This link type can’t be opened from Inkpad.', { kind: 'warn' });
+    app.ui.toast('This link type can’t be opened from InkPad.', { kind: 'warn' });
     return;
   }
   const ok = await app.ui.confirmDialog('Open link?', `This document wants to open ${u.length > 300 ? `${u.slice(0, 300)}…` : u}`, { ok: 'Open link' });

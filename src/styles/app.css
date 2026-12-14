@@ -1,4 +1,4 @@
-/* Inkpad application styles. Tokens first; features use these variables (see ARCHITECTURE.md). */
+/* InkPad application styles. Tokens first; features use these variables (see ARCHITECTURE.md). */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f5f5f7, #1e1e20);
@@ -39,7 +39,7 @@ svg { flex: none; }
 .app { display: grid; grid-template-rows: var(--tb-h) auto minmax(0, 1fr) 28px; height: 100%; }
 .main { display: flex; min-height: 0; position: relative; }
 .stage { flex: 1; position: relative; min-width: 0; background: var(--stage); }
-.view-host { position: absolute; inset: 0; }
+.view-host { position: absolute; inset: 0; isolation: isolate; } /* page layers (forms, objects) never rise above overlays */
 
 /* ------------------------------------------------------------------ toolbar */
 .tb { display: flex; align-items: center; gap: 12px; padding: 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); min-width: 0; }

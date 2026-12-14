@@ -1,17 +1,17 @@
 /** Built-in modes, tools and commands that every build has (features add the rest). */
-import { FolderOpen, Hand, MousePointer2, Redo2, RotateCcw, RotateCw, Save, TextCursor, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-static';
+import { BookOpen, FolderOpen, Hand, LayoutGrid, MessageSquare, MousePointer2, Redo2, RotateCcw, RotateCw, Save, Shield, Signature, SquarePen, TextCursor, Trash2, Undo2, Wrench, ZoomIn, ZoomOut } from 'lucide-static';
 import type { App } from './app';
 import { isTyping } from './ui';
 
 export function installBuiltins(app: App) {
   // Modes (toolbar tabs). Features add tools to them by `mode` id.
-  app.registerMode({ id: 'view', label: 'View', order: 0 });
-  app.registerMode({ id: 'comment', label: 'Comment', order: 10 });
-  app.registerMode({ id: 'fill', label: 'Fill & Sign', order: 20 });
-  app.registerMode({ id: 'edit', label: 'Edit', order: 30 });
-  app.registerMode({ id: 'organize', label: 'Organize', order: 40, view: 'organize' });
-  app.registerMode({ id: 'protect', label: 'Protect', order: 50 });
-  app.registerMode({ id: 'tools', label: 'Tools', order: 60 });
+  app.registerMode({ id: 'view', label: 'View', order: 0, icon: BookOpen });
+  app.registerMode({ id: 'comment', label: 'Comment', order: 10, icon: MessageSquare });
+  app.registerMode({ id: 'fill', label: 'Fill & Sign', order: 20, icon: Signature });
+  app.registerMode({ id: 'edit', label: 'Edit', order: 30, icon: SquarePen });
+  app.registerMode({ id: 'organize', label: 'Organize', order: 40, view: 'organize', icon: LayoutGrid });
+  app.registerMode({ id: 'protect', label: 'Protect', order: 50, icon: Shield });
+  app.registerMode({ id: 'tools', label: 'Tools', order: 60, icon: Wrench });
 
   app.registerTool({ id: 'select', mode: 'all', label: 'Select', icon: MousePointer2, shortcut: 'v', order: 0, cursor: 'default', hint: 'Click an item to select it. Drag to move; drag on empty space to select several.' });
   app.registerTool({ id: 'hand', mode: 'all', label: 'Hand', icon: Hand, shortcut: 'h', order: 1, cursor: 'grab', hint: 'Drag to scroll. Hold Space with any tool for the hand.' });

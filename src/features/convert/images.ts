@@ -118,8 +118,8 @@ export async function imagesToPdf(files: { name: string; bytes: Uint8Array }[], 
     await yieldUI();
   }
   if (o.title) doc.setTitle(o.title);
-  doc.setCreator('Inkpad');
-  doc.setProducer('Inkpad');
+  doc.setCreator('InkPad');
+  doc.setProducer('InkPad');
   o.onProgress?.(1, 'Writing PDF');
   return doc.save({ useObjectStreams: true });
 }

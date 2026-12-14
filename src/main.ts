@@ -1,5 +1,6 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './styles/app.css';
+import './styles/mercury.css';
 import { app } from './core/app';
 import { installBuiltins } from './core/builtins';
 import { features } from './features';

@@ -40,7 +40,7 @@ async function open(bytes: Uint8Array) {
   return lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false }).promise;
 }
 
-/** A pdf-lib form (separate widget kids for every field, like Inkpad's own prepared forms). */
+/** A pdf-lib form (separate widget kids for every field, like InkPad's own prepared forms). */
 async function samples() {
   const pdf = await PDFDocument.create();
   const p1 = pdf.addPage([300, 300]);
