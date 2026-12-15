@@ -163,6 +163,8 @@ export interface Panel {
 /** A main-area view (the page viewer is 'pages'; Organize and Compare add their own). */
 export interface View {
   id: string;
+  /** Hide both sidebars while this view is shown (e.g. side-by-side Compare). */
+  wide?: boolean;
   mount(el: HTMLElement, app: App): void;
   show?(): void;
   hide?(): void;

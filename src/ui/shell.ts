@@ -654,6 +654,7 @@ export class Shell {
   private updateViews() {
     const active = this.app.activeView;
     const known = this.viewHosts.has(active) ? active : 'pages';
+    this.root.classList.toggle('view-wide', !!this.app.registry.views.find((v) => v.id === known)?.wide);
     for (const [id, host] of this.viewHosts) {
       const show = id === known;
       if (host.hidden === !show) continue;

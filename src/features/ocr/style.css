@@ -1,0 +1,35 @@
+/* ------------------------------------------------------------------ selectable OCR text layer */
+.pv-layer.ocr-layer { overflow: hidden; line-height: 1; }
+.viewer:not(.text-select) .pv-layer.ocr-layer { display: none; }
+.ocr-word {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  font-family: sans-serif;
+  transform-origin: 0 0;
+  cursor: text;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ocr-word { z-index: 1; }
+.ocr-end { position: absolute; left: 0; right: 0; top: 100%; bottom: 0; z-index: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.ocr-selecting .ocr-end { top: 0; pointer-events: auto; cursor: text; }
+.ocr-word::selection { background: color-mix(in srgb, var(--acc) 32%, transparent); color: transparent; }
+.ocr-layer br::selection { background: transparent; }
+
+/* ------------------------------------------------------------------ dialog */
+.ocr-choices { display: flex; flex-direction: column; gap: 6px; }
+.ocr-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
+.ocr-range-row { display: flex; align-items: center; gap: 10px; }
+.ocr-range-row .ocr-choice { flex: none; }
+.ocr-range { flex: 1; min-width: 0; }
+.ocr-langs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ocr-lang { display: flex; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
+.ocr-lang span, .ocr-choice span { color: var(--ink); }
+.ocr-note { margin: 4px 0 0; }
+
+/* Mercury: the options sit on a plain card, rows like the rest of the Mac app. */
+[data-ui='mercury'] .ocr-langs { border: 0; background: var(--hover); border-radius: var(--radius-card, 12px); padding: 6px 12px; }
+[data-ui='mercury'] .ocr-choice, [data-ui='mercury'] .ocr-lang { font: 400 13px/18px var(--font-sans, inherit); }
+[data-ui='mercury'] .ocr-choice input, [data-ui='mercury'] .ocr-lang input { accent-color: var(--accent); }

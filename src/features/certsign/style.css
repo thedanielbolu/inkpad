@@ -1,0 +1,109 @@
+/* Certificate signatures: panel, ID manager, placement preview. Classic look first, Mercury below. */
+
+/* ---------------------------------------------------------------- page preview */
+.certsign-drag {
+  position: absolute;
+  border: 1.5px dashed var(--acc);
+  background: color-mix(in srgb, var(--acc) 8%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.certsign-preview {
+  position: absolute;
+  box-sizing: border-box;
+  outline: 1.5px dashed var(--acc);
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--acc) 6%, transparent);
+  color: #141419; /* the appearance is dark text on the page, in both themes */
+  overflow: visible;
+  pointer-events: none;
+}
+.certsign-preview-text {
+  position: absolute;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.certsign-preview-text.bold { font-weight: 700; }
+.certsign-preview-tag {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--acc);
+  color: var(--acc-ink, #fff);
+  font: 500 11px/16px system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- lists (panel + ID manager) */
+.certsign-panel { display: flex; flex-direction: column; gap: 12px; padding: 12px; min-width: 0; }
+.certsign-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; }
+.certsign-section-label { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mut); }
+.certsign-list { display: flex; flex-direction: column; gap: 10px; }
+.certsign-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.certsign-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; }
+.certsign-card > .certsign-row + .certsign-row { border-top: 1px solid var(--line); }
+.certsign-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.certsign-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.certsign-detail { margin: 0; font-size: 12px; color: var(--mut); overflow-wrap: anywhere; }
+.certsign-tile { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; color: #fff; background: var(--acc); }
+.certsign-tile svg { width: 16px; height: 16px; }
+.certsign-tile.m-tile-green { background: #30a46c; }
+.certsign-tile.m-tile-orange { background: #f76b15; }
+.certsign-tile.m-tile-red { background: var(--danger); }
+.certsign-row-actions { display: flex; gap: 4px; flex: none; }
+.certsign-icon-btn { padding: 0; width: 30px; height: 30px; display: inline-grid; place-items: center; }
+.certsign-icon-btn svg { width: 16px; height: 16px; }
+.certsign-status { flex: none; font-size: 12px; font-weight: 600; color: var(--mut); }
+.certsign-status-valid { color: #30a46c; }
+.certsign-status-appended, .certsign-status-unsupported { color: #c4550a; }
+.certsign-status-changed, .certsign-status-invalid { color: var(--danger); }
+.certsign-sig-body { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 8px 48px; font-size: 12.5px; }
+.certsign-sig-body p { margin: 0; }
+.certsign-summary { color: var(--ink); }
+.certsign-identity, .certsign-problem { color: var(--mut); }
+.certsign-problem { color: var(--danger); }
+.certsign-kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; font-size: 12px; }
+.certsign-k { color: var(--mut); }
+.certsign-v { overflow-wrap: anywhere; }
+.certsign-cert { margin: 0 10px 10px 48px; font-size: 12px; }
+.certsign-cert > summary { cursor: pointer; color: var(--acc); padding: 2px 0; width: max-content; border-radius: 4px; }
+.certsign-cert[open] > summary { margin-bottom: 6px; }
+.certsign-cert .certsign-kv { margin-top: 4px; }
+.certsign-overall { margin: 0; font-weight: 500; }
+.certsign-empty { margin: 0; color: var(--mut); line-height: 1.45; }
+.certsign-note { margin: 0; }
+.certsign-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.certsign-ids { display: flex; flex-direction: column; gap: 12px; }
+.certsign-form .certsign-idmeta { margin-top: 2px; }
+.ui-error.certsign-pending-msg { color: var(--mut); }
+
+/* ---------------------------------------------------------------- Mercury */
+[data-ui='mercury'] .certsign-panel { gap: var(--space-heading, 12px); }
+[data-ui='mercury'] .certsign-card { border: 0; background: var(--card); border-radius: var(--radius-card, 12px); }
+[data-ui='mercury'] .certsign-card > .certsign-row + .certsign-row { border-top: 0; }
+[data-ui='mercury'] .certsign-row { min-height: var(--size-row, 44px); padding: var(--space-row-y, 8px) var(--space-row-x, 12px); }
+[data-ui='mercury'] .certsign-tile { width: var(--size-tile, 28px); height: var(--size-tile, 28px); border-radius: var(--radius-tile, 7px); }
+[data-ui='mercury'] .certsign-tile.m-tile-green { background: var(--tile-green); }
+[data-ui='mercury'] .certsign-tile.m-tile-orange { background: var(--tile-orange); }
+[data-ui='mercury'] .certsign-tile.m-tile-red { background: var(--tile-red); }
+[data-ui='mercury'] .certsign-tile.m-tile-blue { background: var(--tile-blue); }
+[data-ui='mercury'] .certsign-row-title { font: 500 15px/18px var(--font-sans); white-space: nowrap; }
+[data-ui='mercury'] .certsign-section-label { font: 500 13px/16px var(--font-sans); letter-spacing: 0; color: var(--caption); padding: 0 var(--space-row-x, 12px); }
+[data-ui='mercury'] .certsign-status { color: var(--caption); font: 500 13px/16px var(--font-sans); }
+[data-ui='mercury'] .certsign-status-valid { color: var(--tile-green); }
+[data-ui='mercury'] .certsign-status-appended, [data-ui='mercury'] .certsign-status-unsupported { color: var(--tile-orange); }
+[data-ui='mercury'] .certsign-status-changed, [data-ui='mercury'] .certsign-status-invalid { color: var(--tile-red); }
+[data-ui='mercury'] .certsign-sig-body,
+[data-ui='mercury'] .certsign-cert { padding-left: calc(var(--space-row-x, 12px) + var(--size-tile, 28px) + var(--space-gap, 10px)); margin-left: 0; }
+[data-ui='mercury'] .certsign-sig-body { padding-right: var(--space-row-x, 12px); font: 400 13px/17px var(--font-sans); }
+[data-ui='mercury'] .certsign-cert { padding-right: var(--space-row-x, 12px); margin-right: 0; padding-bottom: 10px; margin-bottom: 0; }
+[data-ui='mercury'] .certsign-cert > summary { color: var(--accent); }
+[data-ui='mercury'] .certsign-k, [data-ui='mercury'] .certsign-identity, [data-ui='mercury'] .certsign-empty { color: var(--caption); }
+[data-ui='mercury'] .certsign-overall { padding: 0 var(--space-row-x, 12px); color: var(--label); }
+[data-ui='mercury'] .certsign-preview { outline-color: var(--accent); }
+[data-ui='mercury'] .certsign-preview-tag { background: var(--accent); color: #fff; font-family: var(--font-sans); }
+[data-ui='mercury'] .certsign-drag { border-color: var(--accent); }
