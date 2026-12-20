@@ -5,6 +5,7 @@
 import { StandardFontEmbedder, StandardFonts } from 'pdf-lib';
 import { FONT_CSS, type FontFamily } from '../../core/export';
 import type { Page, Rect } from '../../core/types';
+import { pageRangeParts } from '../../core/util';
 import { GRID, type Frame, type GridPos, clampCrop, diagonalAngle, makeFrame, placeOnGrid, rotatedExtent } from './geometry';
 import { type PageSel, type TokenValues, formatBates, numberAt, selectPages, substituteTokens } from './tokens';
 
@@ -291,7 +292,7 @@ function selected(s: PageSel, total: number) {
     // The dialog validates against the original page count. After deletion or extraction,
     // a now-missing page must not cancel the whole decoration on the surviving positions.
     if (!r && s.which === 'range') {
-      const parts = s.range.split(/[,;\s]+/).filter(Boolean);
+      const parts = pageRangeParts(s.range);
       const indices = parts.flatMap(range => selectPages({ which: 'range', range }, total) || []);
       r = [...new Set(indices)].sort((a, b) => a - b);
     }

@@ -174,6 +174,7 @@ export function installRecovery(app: App) {
   let pendingSecurity = false;
   let lockRelease: (() => void) | null = null;
   let lockedKey: string | null = null;
+  let reviewedKey: string | null = null;
 
   const enabled = () => app.settings.get<boolean>(K.recovery, true) !== false;
   const savedMap = () => {
@@ -193,12 +194,12 @@ export function installRecovery(app: App) {
     lockRelease?.();
     lockRelease = null;
     lockedKey = null;
+    reviewedKey = null;
   };
   const acquireLock = async (key: string, gen: number): Promise<boolean> => {
     if (gen !== docGen) return false;
-    if (lockedKey === key) return true;
+    if (lockedKey === key || !navigator.locks?.request) return true;
     releaseLock();
-    if (!navigator.locks?.request) return true;
     // Request atomically. Querying first lets two windows both believe they own the draft.
     return new Promise(resolve => {
       navigator.locks.request(lockName(key), { ifAvailable: true }, lock => {
@@ -209,6 +210,27 @@ export function installRecovery(app: App) {
       }).catch(() => resolve(false));
     });
   };
+
+  function protectExistingDraft() {
+    blocked = true;
+    app.ui.toast('A recovery copy already exists. Save your edits to a separate file, then reopen this PDF to review the copy.', { kind: 'warn', ms: 9000 });
+  }
+
+  // A second window can gain the lock after the first one crashes. It never saw the
+  // restore prompt, so it must check for a draft before writing or clearing this key.
+  async function canStartDraft(key: string, gen: number) {
+    if (gen !== docGen) return false;
+    if (reviewedKey === key) return true;
+    const db = await openDb();
+    const found = await reqP(db.transaction(SNAPS).objectStore(SNAPS).getKey(key));
+    if (gen !== docGen) return false;
+    if (found !== undefined) {
+      protectExistingDraft();
+      return false;
+    }
+    reviewedKey = key;
+    return true;
+  }
 
   // ---------------------------------------------------------------- writing
 
@@ -229,6 +251,7 @@ export function installRecovery(app: App) {
         if (gen === docGen) changed = true;
         return;
       }
+      if (!(await canStartDraft(key, gen))) return;
       // Hash every source first (cached), then capture the state synchronously so they agree.
       const all = [...store.sources.values()];
       const hashed = new Map<string, string>();
@@ -379,14 +402,18 @@ export function installRecovery(app: App) {
       const key = await (keyP = documentKey(hash, fileName, filePath));
       if (!(await acquireLock(key, gen)) || gen !== docGen) return;
       const snap = await getSnapshot(key, hash, fileName, filePath);
-      if (!snap || gen !== docGen) return;
+      if (gen !== docGen) return;
+      if (!snap) {
+        reviewedKey = key;
+        return;
+      }
       if (store.dirty) {
-        blocked = true;
-        app.ui.toast('A recovery copy exists. Reopen this file to review it before making changes.', { kind: 'warn' });
+        protectExistingDraft();
         return;
       }
       if (!shouldOffer(snap.savedAt, savedMap()[key])) {
-        void deleteSnapshot(key).catch(() => {});
+        await deleteSnapshot(key);
+        if (gen === docGen) reviewedKey = key;
         return;
       }
       const d = app.ui.dialog({
@@ -409,6 +436,7 @@ export function installRecovery(app: App) {
         if (gen === docGen) blocked = !ok;
       } else if (r === 'discard') await deleteSnapshot(key);
       else blocked = true; // Esc or closing the prompt is not permission to overwrite the draft.
+      if (gen === docGen && !blocked) reviewedKey = key;
     } catch (err) {
       console.warn('[inkpad] recovery check failed', err);
     } finally {
@@ -456,20 +484,19 @@ export function installRecovery(app: App) {
     const gen = ++docGen;
     changed = offering = false;
     pendingSecurity = false;
-    const oldP = keyP;
+    const oldKey = reviewedKey;
+    reviewedKey = null;
     const { fileName, filePath } = store;
     const newP = recoveryKey(bytes).then(hash => documentKey(hash, fileName, filePath));
     keyP = newP;
-    const ownsOld = !blocked && (!navigator.locks?.request || !!lockedKey);
     blocked = false;
     const t = Date.now();
     void (async () => {
-      const oldKey = oldP && ownsOld ? await oldP : null;
       if (oldKey) await deleteSnapshot(oldKey);
       const newKey = await newP;
       if (!enabled() || !(await acquireLock(newKey, gen))) return;
+      if (!(await canStartDraft(newKey, gen))) return;
       markSavedKey([oldKey, newKey], t);
-      if (newKey !== oldKey) await deleteSnapshot(newKey);
     })().catch((err) => console.warn('[inkpad] recovery cleanup failed', err));
   });
 
@@ -478,10 +505,9 @@ export function installRecovery(app: App) {
   app.confirmDiscard = async () => {
     const wasDirty = store.dirty;
     const ok = await confirmDiscard();
-    if (ok && wasDirty && store.dirty && !blocked && (!navigator.locks?.request || lockedKey)) {
+    if (ok && wasDirty && store.dirty && reviewedKey) {
       discarded = true;
-      const p = keyP;
-      if (p) await withTimeout(p.then((k) => deleteSnapshot(k)).catch(() => {}), 1500);
+      await withTimeout(deleteSnapshot(reviewedKey).catch(() => {}), 1500);
     }
     return ok;
   };

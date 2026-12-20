@@ -5,11 +5,12 @@ import { renderToCanvas } from '../../core/pdf';
 import type { Tool } from '../../core/registry';
 import type { Page, Rect } from '../../core/types';
 import { h } from '../../core/ui';
-import { nextFrame, parsePageRanges, rectFromPoints } from '../../core/util';
+import { nextFrame, rectFromPoints } from '../../core/util';
 import { currentPage, draft, needDoc, refreshCropLayer, unit } from './context';
 import { checkbox, field, layout, lengthInput, PagePreview, section, selectInput, textInput, unitLabel } from './form';
 import { type Margins, boundsToCrop, clampCrop, contentBounds, cropFromMargins, isFullPage, marginsFromCrop } from './geometry';
 import { renderCrop } from './render';
+import { selectPages } from './tokens';
 
 export const CROP_TOOL = 'pagetools-crop';
 
@@ -191,7 +192,7 @@ export async function openCropDialog(app: App) {
     const pages = app.store.pages;
     if (scope.value === 'all') return pages;
     if (scope.value === 'range') {
-      const idx = parsePageRanges(range.value, total);
+      const idx = selectPages({ which: 'range', range: range.value }, total);
       return idx && idx.length ? idx.map((i) => pages[i]) : null;
     }
     return preview.page ? [preview.page] : null;

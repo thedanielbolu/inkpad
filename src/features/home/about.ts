@@ -15,6 +15,7 @@ export const LICENCES: { name: string; licence: string }[] = [
   { name: 'pdf.js', licence: 'Apache-2.0' },
   { name: 'pdf-lib', licence: 'MIT' },
   { name: 'tesseract.js', licence: 'Apache-2.0' },
+  { name: 'bidi-js', licence: 'MIT' },
   { name: 'qpdf', licence: 'Apache-2.0' },
   { name: 'node-forge', licence: 'BSD-3-Clause or GPL-2.0 (dual)' },
   { name: 'Electron', licence: 'MIT' },

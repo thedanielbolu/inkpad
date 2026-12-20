@@ -79,6 +79,17 @@ describe('page selection and numbering', () => {
     expect(previewApplies({ which: 'range', range: '9' }, 5, 0)).toBe(true);
     expect(previewApplies({ which: 'even', range: '' }, 5, 0)).toBe(false);
   });
+  it('never expands an empty or incomplete explicit page range to every page', () => {
+    expect(selectPages({ which: 'range', range: '  ' }, 5)).toBeNull();
+    expect(selectPages({ which: 'range', range: '-' }, 5)).toBeNull();
+  });
+  it('preserves spaced ranges when a later selected page has been deleted', () => {
+    const pages = { which: 'range', range: '2 - 3, 8' };
+    const extras = { [KEY_BATES]: { pages, prefix: 'B', digits: 2 } };
+    expect(batesItems(input(extras, 0, 5))).toEqual([]);
+    expect(batesItems(input(extras, 2, 5))[0]).toMatchObject({ text: 'B02' });
+    expect(batesItems(input(extras, 3, 5))).toEqual([]);
+  });
   it('numbers from the start value on the first selected page', () => {
     const sel = [1, 2, 3, 4];
     expect(numberAt(sel, 0, 1)).toBeNull();

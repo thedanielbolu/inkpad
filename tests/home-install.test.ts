@@ -9,6 +9,14 @@ import { keyParts } from '../src/features/home/kit';
 const key = (el: Element, k: string, o: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+// Some Node versions expose a disabled localStorage. Exercise actual reads and writes.
+function sharedStorage() {
+  const data = new Map<string, string>();
+  const setItem = vi.fn((key: string, value: string) => { data.set(key, value); });
+  vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null, setItem });
+  return setItem;
+}
+
 describe('home feature wiring', () => {
   const app = new App();
   app.registerMode({ id: 'view', label: 'View', order: 0 });
@@ -23,6 +31,7 @@ describe('home feature wiring', () => {
   const reg = app.registry;
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     document.querySelectorAll('.ui-backdrop, .home-pal-layer').forEach((e) => e.remove());
   });
 
@@ -158,11 +167,36 @@ describe('home feature wiring', () => {
   });
 
   it('does not restore private data cleared by another window on the next settings change', () => {
+    sharedStorage();
     app.settings.set('fillsign.library', ['saved']);
     const other = new Settings(() => {});
     app.settings.set('fillsign.library', undefined);
     other.set('recentLimit', 5);
     expect(new Settings(() => {}).get('fillsign.library', null)).toBeNull();
+  });
+
+  it('closing an unchanged dialog keeps author edits made in a second window', async () => {
+    sharedStorage();
+    app.settings.set('author', 'First');
+    await app.run('preferences');
+    const other = new Settings(() => {});
+    other.set('author', 'Second');
+    document.querySelector<HTMLButtonElement>('.home-dlg .ui-btn-primary')!.click();
+    await tick();
+    expect(new Settings(() => {}).get('author', '')).toBe('Second');
+  });
+
+  it('keeps the recovery opt-out when a storage write fails and another setting changes', () => {
+    const write = sharedStorage();
+    const settings = new Settings(() => {});
+    settings.set('home.recovery', true);
+    write.mockImplementationOnce(() => {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    });
+    settings.set('home.recovery', false);
+    settings.set('units', 'mm');
+    expect(settings.get('home.recovery', true)).toBe(false);
+    expect(new Settings(() => {}).get('home.recovery', true)).toBe(false);
   });
 
   it('settings dialog writes the author name and appearance', async () => {

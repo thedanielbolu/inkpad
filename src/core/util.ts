@@ -79,6 +79,11 @@ export function fmtBytes(n: number) {
 /** File name without its extension. */
 export const stripExt = (name: string) => name.replace(/\.[^./\\]+$/, '');
 
+/** Keep "2 - 4" together before treating other whitespace as a page separator. */
+export function pageRangeParts(text: string): string[] {
+  return text.replace(/\s*-\s*/g, '-').split(/[,;\s]+/).filter(Boolean);
+}
+
 /**
  * Parse a page range string such as "1-3, 5, 8-" into sorted unique 0-based indexes.
  * Empty / "all" means every page. Returns null when the text is invalid.
@@ -87,9 +92,10 @@ export function parsePageRanges(text: string, total: number): number[] | null {
   const t = text.trim().toLowerCase();
   if (!t || t === 'all') return Array.from({ length: total }, (_, i) => i);
   const out = new Set<number>();
-  for (const part of t.split(/[,;\s]+/).filter(Boolean)) {
-    const m = part.match(/^(\d*)\s*-\s*(\d*)$/);
+  for (const part of pageRangeParts(t)) {
+    const m = part.match(/^(\d*)-(\d*)$/);
     if (m) {
+      if (!m[1] && !m[2]) return null;
       const a = m[1] ? parseInt(m[1], 10) : 1;
       const b = m[2] ? parseInt(m[2], 10) : total;
       if (a < 1 || b < a || a > total) return null;

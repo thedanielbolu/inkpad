@@ -136,7 +136,7 @@ export function openPreferences(app: App) {
     section('Privacy', [row('Recent files on the start screen', limit), clearBtn]),
   );
 
-  const d = app.ui.dialog({
+  return app.ui.dialog({
     title: 'Settings',
     body,
     width: 520,
@@ -144,9 +144,4 @@ export function openPreferences(app: App) {
     actions: [{ label: 'Done', primary: true }],
     focus: author,
   });
-  void d.result.then(() => {
-    // Commit a pending author edit (input events already saved it; this trims trailing spaces).
-    set(K.author, author.value.trim());
-  });
-  return d;
 }

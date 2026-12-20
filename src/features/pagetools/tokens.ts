@@ -56,7 +56,8 @@ export const PAGE_WHICH: { value: PageWhich; label: string }[] = [
 export function selectPages(sel: PageSel | undefined, total: number): number[] | null {
   const which = sel?.which || 'all';
   if (which === 'range') {
-    const r = parsePageRanges(sel?.range || '', total);
+    if (!sel?.range.trim()) return null;
+    const r = parsePageRanges(sel.range, total);
     return r && r.length ? r : null;
   }
   const out: number[] = [];

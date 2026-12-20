@@ -842,6 +842,7 @@ export class CompareView {
     const unit = this.mode === 'text' ? ['change', 'changes'] : ['difference', 'differences'];
     let text: string;
     if (this.stopped === this.mode && !(this.mode === 'visual' && this.visual)) text = 'Stopped';
+    else if (this.mode === 'text' && this.text && !this.text.hasText) text = 'No text to compare';
     else if (!n) text = this.mode === 'text' ? 'No changes' : 'No differences';
     else if (this.sel >= 0) text = `${(this.sel + 1).toLocaleString()} of ${plural(n, unit[0], unit[1])}`;
     else text = plural(n, unit[0], unit[1]);

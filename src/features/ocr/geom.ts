@@ -287,13 +287,13 @@ export function fitHorizontalScale(widthAt1: number, size: number, len: number):
   return Math.max(10, Math.min(1000, z));
 }
 
-/** Keep the characters `canEncode` accepts (drops control characters). */
-export function encodableText(text: string, canEncode: (ch: string) => boolean): string {
+/** Drop control characters and optionally restrict the result to a font's character set. */
+export function encodableText(text: string, canEncode?: (ch: string) => boolean): string {
   let out = '';
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
     if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0)) continue;
-    if (canEncode(ch)) out += ch;
+    if (!canEncode || canEncode(ch)) out += ch;
   }
   return out.trim();
 }

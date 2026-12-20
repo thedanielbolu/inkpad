@@ -13,12 +13,10 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-20 by Astra.
 
-- `main` remains at v0.3.0. [Draft PR #4](https://github.com/thedanielbolu/inkpad/pull/4)
-  tracks `feature/round-three` at v0.4.0. The README covers OCR, Compare, certificate signing,
-  page tools, settings and recovery.
-- The viewer now releases the render queue when a PDF closes. The rebuilt Apple silicon app
-  passed 50 same-window reopens after saving. Typecheck, all 366 tests and the build pass.
-- Rebuilt and verified both 0.4.0 Mac DMGs and ZIPs locally. No tag or GitHub release was published.
+- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) tracks `feature/round-three` at
+  v0.4.0. Astra completed the final review. Typecheck, all 374 tests and the build pass.
+- `main` remains at v0.3.0. The local Mac installers were tested at `86176bd` and predate
+  the final review fixes. No tag or GitHub release was published.
 
 ## Working on now
 
@@ -26,19 +24,19 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | PR #4 final review, round-three features and shared core, viewer, Electron, tests, HANDOFF.md | 2026-12-20 |
 
 ## Next up
 
-1. On an Intel-compatible Mac, launch the rebuilt app and repeat the save and reopen check.
-2. Review PR #4 and decide on signing and notarization before distributing the app.
+1. Review PR #4. Leave the merge decision to the owner.
+2. Before distribution, rebuild the Mac installers from the approved commit, test startup and
+   PDF reopening on both architectures, and decide on signing and notarization.
 
 ## Not tested
 
 - Intel runtime (this Mac rejected the x86_64 binary), a quarantined download on another Mac,
   a real printer, Windows and Linux.
-- Third-party certificate readers and trust chains, simultaneous crash recovery across multiple
-  windows, and recovery storage exhaustion.
+- Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
+  and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
 ## Known problems
 
@@ -46,7 +44,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   comparisons. Text Compare aligns repeated headings, but identical pages can remain ambiguous.
 - Recovery stores draft edits unencrypted on this device, even for protected PDFs. It skips password
   fields. Reapply unsaved password and permission changes after restoring. In the browser, identical
-  files with the same name share a draft key. Desktop uses the path and content.
+  files with the same name share a draft key. Desktop uses the path and content. Only one window
+  can keep a draft for the same file at a time.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
@@ -69,6 +68,17 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-20 · Astra · `feature/round-three` · Final review of PR #4
+
+- Fixed spaced and empty page ranges, Compare's message for scans, stale author settings,
+  lost preferences after a failed write, and a second window overwriting an unseen draft.
+- Preserved multilingual OCR in saved PDFs. Tested synthetic word boxes on rotated pages,
+  including Arabic and 300 distinct Chinese characters. InkPad, PDFKit and pypdf read the text.
+- Ran `npm ci`, `npm run typecheck`, `npm test` (374/374), `npm run build` and `git diff --check`.
+  In the built Electron app on Apple silicon, checked two-window recovery with and without a
+  prior draft, restore, save and discard. Four reopens kept the same first-page pixels and
+  Bates numbers on pages 2–3 only. No installer rebuild in this review. No merge.
 
 ### 2026-12-20 · Astra · `feature/round-three` · Blank page after save
 

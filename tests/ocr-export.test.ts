@@ -2,7 +2,7 @@
 /**
  * Saved OCR text against the real pdf.js (legacy build, in-process worker): words written as
  * invisible text land where the editor shows them, on /Rotate pages and on pages recognised
- * rotated, and unencodable characters are skipped.
+ * rotated, and text outside Helvetica's character set stays searchable.
  */
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
@@ -71,14 +71,14 @@ describe('invisible OCR text in saved PDFs', () => {
     ];
     const r = await roundTrip([612, 792], 90, words, 0);
     expect(r.size).toEqual([792, 612]);
-    expect(r.n).toBe(3);
+    expect(r.n).toBe(4);
     expect(r.invisible).toBe(true);
     const text = r.items.map((i) => i.str).join('');
     expect(text).toContain('Hello');
     expect(text).toContain('world');
     expect(text).toContain('café');
-    expect(text).not.toContain('Привет');
-    for (const w of [words[0], words[1], words[3]]) {
+    expect(text).toContain('Привет');
+    for (const w of words) {
       const it = r.items.find((i) => i.str.trim() === w.t)!;
       expect(it, w.t).toBeTruthy();
       near(it.x, w.x);
@@ -111,9 +111,22 @@ describe('invisible OCR text in saved PDFs', () => {
     near(Math.abs(it.angle), Math.PI, 0.01);
   });
 
-  it('writes nothing when no character can be encoded', async () => {
-    const r = await roundTrip([612, 792], 0, [{ t: '中文', x: 10, y: 10, w: 20, h: 10, c: 90 }], 0);
-    expect(r.n).toBe(0);
-    expect(r.items).toHaveLength(0);
+  it('keeps mixed scripts, including supplementary characters, searchable in the saved file', async () => {
+    const lines = ['中文', 'Łódź2026', '東京𠮷', 'مرحبا', 'Łódź 2026'];
+    const words = lines.map((t, i) => ({ t, x: 10, y: 10 + i * 30, w: 70, h: 12, c: 90, e: 1 as const }));
+    const r = await roundTrip([612, 792], 0, words, 0);
+    expect(r.n).toBe(lines.length);
+    expect(r.invisible).toBe(true);
+    // pdf.js can split a single OCR box into multiple text runs at spaces.
+    expect(r.items.map(i => i.str).join(' ')).toBe(lines.join(' '));
+    for (const item of r.items.slice(0, 4)) near(item.width, 70);
+  });
+
+  it('preserves more distinct characters than one font subset can hold', async () => {
+    const lines = Array.from({ length: 15 }, (_, row) =>
+      Array.from({ length: 20 }, (_, col) => String.fromCodePoint(0x4e00 + row * 20 + col)).join(''));
+    const words = lines.map((t, i) => ({ t, x: 10, y: 10 + i * 30, w: 210, h: 12, c: 90, e: 1 as const }));
+    const r = await roundTrip([612, 792], 0, words, 0);
+    expect(r.items.map(i => i.str).join('')).toEqual(lines.join(''));
   });
 });

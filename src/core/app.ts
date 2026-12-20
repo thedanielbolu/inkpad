@@ -30,6 +30,7 @@ export interface AppEvents {
 /** Persistent preferences (localStorage). */
 export class Settings {
   private data: Record<string, any> = {};
+  private pending = new Set<string>();
   constructor(private onChange: (key: string, value: any) => void) {
     this.read();
     window.addEventListener('storage', e => {
@@ -44,7 +45,13 @@ export class Settings {
   private read() {
     try {
       const parsed = JSON.parse(localStorage.getItem('inkpad:settings') || '{}');
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) this.data = parsed;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      // Merge other windows' changes without losing edits that failed to persist here.
+      for (const key of this.pending) {
+        if (Object.hasOwn(this.data, key)) parsed[key] = this.data[key];
+        else delete parsed[key];
+      }
+      this.data = parsed;
     } catch {
       /* storage unavailable: retain session preferences */
     }
@@ -59,8 +66,9 @@ export class Settings {
     else this.data[key] = value;
     try {
       localStorage.setItem('inkpad:settings', JSON.stringify(this.data));
+      this.pending.clear();
     } catch {
-      /* storage full or unavailable */
+      this.pending.add(key);
     }
     this.onChange(key, value);
   }

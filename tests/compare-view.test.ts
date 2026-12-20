@@ -8,6 +8,7 @@ import type { TextItem } from '../src/core/types';
 const TEXT: Record<string, string[]> = {
   'old.pdf': ['The quick brown fox', 'jumps over the lazy dog'],
   'new.pdf': ['The quick red fox', 'jumps over the lazy dog', 'An extra page'],
+  'scan.pdf': [''],
 };
 
 vi.mock('../src/core/pdf', () => ({
@@ -174,6 +175,15 @@ describe('compare: view', () => {
     await Promise.resolve();
     expect(A.pages[0].src.pdf.loadingTask.destroy).toHaveBeenCalled();
     expect(B.pages[0].src.pdf.loadingTask.destroy).toHaveBeenCalled();
+  });
+
+  it('does not report identical text when neither file has a text layer', async () => {
+    const { view, host } = fakeApp();
+    view.open(side('scan.pdf'), side('scan.pdf'));
+    await until(() => count(host) !== 'Comparing…');
+    expect(count(host)).toBe('No text to compare');
+    expect(host.querySelector('.compare-empty')!.textContent).toContain('Compare visually');
+    view.close();
   });
 
   it('says when the text is the same and Escape closes', async () => {
