@@ -142,6 +142,7 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   private createView(page: Page): PageView {
     const canvas = h('canvas', { class: 'pv-canvas' });
+    canvas.width = canvas.height = 0; // The placeholder has no rendered pixels.
     const textLayer = h('div', { class: 'textLayer pv-text' });
     const objLayer = h('div', { class: 'pv-objs' });
     const inner = h('div', { class: 'pv-inner' }, canvas, textLayer, objLayer);
@@ -164,6 +165,7 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   private destroyView(pv: PageView) {
     this.io.unobserve(pv.el);
+    pv.visible = false;
     pv.renderCtl?.abort();
     for (const layer of this.app.registry.pageLayers) {
       const lel = pv.layers.get(layer.id);
@@ -247,7 +249,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     for (const e of entries) {
       const id = (e.target as HTMLElement).dataset.pageId!;
       const pv = this.views.get(id);
-      if (!pv) continue;
+      if (!pv || pv.el !== e.target) continue;
       pv.visible = e.isIntersecting;
       if (pv.visible) {
         this.refreshObjects(pv.id);
@@ -277,21 +279,29 @@ export class Viewer extends Emitter<ViewerEvents> {
           .sort((a, b) => Math.abs(a.el.offsetTop + a.el.offsetHeight / 2 - center) - Math.abs(b.el.offsetTop + b.el.offsetHeight / 2 - center));
         const pv = todo[0];
         if (!pv) break;
-        await this.renderView(pv);
+        // A closed PDF's worker may never settle an outstanding page or text request.
+        // Release the queue on abort even when pdf.js cannot cancel that request.
+        const ctl = new AbortController();
+        pv.renderCtl = ctl;
+        const cancelled = new Promise<void>((resolve) => ctl.signal.addEventListener('abort', () => resolve(), { once: true }));
+        try {
+          await Promise.race([this.renderView(pv, ctl.signal), cancelled]);
+        } finally {
+          pv.renderCtl = null;
+        }
       }
     } finally {
       this.renderQueueRunning = false;
     }
   }
 
-  private async renderView(pv: PageView) {
+  private async renderView(pv: PageView, signal: AbortSignal) {
     const scale = this.scale;
+    const stale = () => signal.aborted || this.scale !== scale;
     const src = this.app.store.source(pv.page.src);
     const page = await getPdfPage(src, pv.page.index);
+    if (stale()) return;
     if (pv.renderedScale !== scale) {
-      pv.renderCtl?.abort();
-      const ctl = new AbortController();
-      pv.renderCtl = ctl;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
       const base = page.getViewport({ scale: scale * dpr });
       if (base.width * base.height > MAX_CANVAS_PIXELS) dpr *= Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
@@ -302,10 +312,11 @@ export class Viewer extends Emitter<ViewerEvents> {
       let extra: Record<string, any> = {};
       for (const fn of this.app.registry.renderParams) Object.assign(extra, fn(pv) || {});
       const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, ...extra } as any);
-      ctl.signal.addEventListener('abort', () => task.cancel());
+      const cancel = () => task.cancel();
+      signal.addEventListener('abort', cancel, { once: true });
       try {
         await task.promise;
-        if (ctl.signal.aborted || this.scale !== scale) {
+        if (stale()) {
           canvas.width = canvas.height = 0;
         } else {
           pv.canvas.replaceWith(canvas);
@@ -316,24 +327,28 @@ export class Viewer extends Emitter<ViewerEvents> {
         }
       } catch (err: any) {
         canvas.width = canvas.height = 0;
-        if (err?.name !== 'RenderingCancelledException') {
-          console.error('[inkpad] render failed', err);
-          pv.renderedScale = scale; // do not loop forever
-        }
+        if (stale() || err?.name === 'RenderingCancelledException') return;
+        console.error('[inkpad] render failed', err);
+        pv.renderedScale = scale; // do not loop forever
+      } finally {
+        signal.removeEventListener('abort', cancel);
       }
     }
-    if (pv.visible && pv.textScale !== scale) {
-      pv.textScale = scale;
+    if (!stale() && pv.textScale !== scale) {
       try {
         const textContent = await page.getTextContent();
-        if (this.scale !== scale) return;
+        if (stale()) return;
         pv.textLayer.replaceChildren();
         const tl = new pdfjs.TextLayer({ textContentSource: textContent, container: pv.textLayer, viewport: page.getViewport({ scale }) });
+        signal.addEventListener('abort', () => tl.cancel(), { once: true });
         await tl.render();
+        if (stale()) return;
         pv.textLayer.append(h('div', { class: 'endOfContent' }));
       } catch (err) {
+        if (stale()) return;
         console.warn('[inkpad] text layer failed', err);
       }
+      pv.textScale = scale;
     }
   }
 

@@ -295,20 +295,35 @@ ipcMain.on('renderer:ready', (e) => {
 const SMOKE = !!process.env.INKPAD_SMOKE;
 async function smokeCheck(s) {
   try {
-    await new Promise((r) => setTimeout(r, 2500));
-    const res = await s.win.webContents.executeJavaScript(
-      `({ app: !!document.querySelector('.app'), pages: window.inkpad?.store?.pages?.length ?? -1, canvases: [...document.querySelectorAll('.pv-canvas')].filter(c => c.width > 0).length, title: document.title, errors: window.__inkpadErrors || [] })`,
-    );
-    console.log('SMOKE', res.app ? 'OK' : 'FAIL', JSON.stringify(res));
+    const expectFile = s.hasDoc; // flush() sets this before the renderer starts opening the file.
+    const deadline = Date.now() + 15000;
+    let res;
+    for (;;) {
+      res = await s.win.webContents.executeJavaScript(`(() => {
+        const pages = window.inkpad?.store.pages || [];
+        const painted = (page) => {
+          const view = window.inkpad.viewer.pageView(page.id);
+          return view?.renderedScale > 0 && view.canvas.isConnected && view.canvas.width > 0 && view.canvas.height > 0;
+        };
+        return {
+          app: !!document.querySelector('.app'), pages: pages.length, canvases: pages.filter(painted).length,
+          firstPainted: !!pages.length && painted(pages[0]), title: document.title, errors: window.__inkpadErrors || [],
+        };
+      })()`);
+      if (res.app && (!expectFile || res.firstPainted)) break;
+      if (Date.now() >= deadline) throw new Error('Timed out waiting for the viewer ' + JSON.stringify(res));
+      await new Promise((r) => setTimeout(r, 100));
+    }
     // INKPAD_SHOT=/path.png captures the window (after running INKPAD_SHOT_JS, if given) for visual checks.
     if (process.env.INKPAD_SHOT) {
-      if (process.env.INKPAD_SHOT_JS) await s.win.webContents.executeJavaScript(process.env.INKPAD_SHOT_JS).catch((e) => console.log('SHOT_JS failed', e.message));
+      if (process.env.INKPAD_SHOT_JS) await s.win.webContents.executeJavaScript(process.env.INKPAD_SHOT_JS);
       await new Promise((r) => setTimeout(r, Number(process.env.INKPAD_SHOT_WAIT || 1500)));
       const img = await s.win.webContents.capturePage();
       await fs.writeFile(process.env.INKPAD_SHOT, img.toPNG());
       console.log('SHOT', process.env.INKPAD_SHOT, JSON.stringify(img.getSize()));
     }
-    app.exit(res.app ? 0 : 1);
+    console.log('SMOKE OK', JSON.stringify(res));
+    app.exit(0);
   } catch (err) {
     console.log('SMOKE FAIL', err && err.message);
     app.exit(1);
@@ -505,6 +520,10 @@ if (!gotLock) {
     buildMenu();
     const argvFiles = process.argv.slice(1).filter((a) => OPENABLE.test(a) && !a.startsWith('-'));
     const fromArgs = (await Promise.all(argvFiles.map(readEntry))).filter(Boolean);
+    if (SMOKE && fromArgs.length !== argvFiles.length) {
+      console.log('SMOKE FAIL Could not read a requested file');
+      return app.exit(1);
+    }
     const initial = [...launchFiles, ...fromArgs];
     launchFiles = [];
     if (initial.length) initial.forEach((f) => createWindow([f]));

@@ -16,9 +16,9 @@ Last updated 2026-12-20 by Astra.
 - `main` remains at v0.3.0. [Draft PR #4](https://github.com/thedanielbolu/inkpad/pull/4)
   tracks `feature/round-three` at v0.4.0. The README covers OCR, Compare, certificate signing,
   page tools, settings and recovery.
-- Typecheck, all 363 tests and the production build pass. Apple silicon and Intel DMGs and ZIPs
-  were built locally. Both disk images verified and mounted. The Apple silicon app ran after
-  installation. No tag or GitHub release was published.
+- The viewer now releases the render queue when a PDF closes. The rebuilt Apple silicon app
+  passed 50 same-window reopens after saving. Typecheck, all 366 tests and the build pass.
+- Rebuilt and verified both 0.4.0 Mac DMGs and ZIPs locally. No tag or GitHub release was published.
 
 ## Working on now
 
@@ -26,24 +26,21 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | PDF reopen and rendering, src/ui/viewer.ts, electron/main.cjs smoke checks, regression tests, Mac installer, HANDOFF.md | 2026-12-20 |
 
 ## Next up
 
-1. Launch the Intel build on a compatible Mac and check the first PDF render after a quick reopen.
+1. On an Intel-compatible Mac, launch the rebuilt app and repeat the save and reopen check.
 2. Review PR #4 and decide on signing and notarization before distributing the app.
 
 ## Not tested
 
-- Intel app runtime, a quarantined download on another Mac, a real printer, Windows and Linux.
+- Intel runtime (this Mac rejected the x86_64 binary), a quarantined download on another Mac,
+  a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crash recovery across multiple
   windows, and recovery storage exhaustion.
 
 ## Known problems
 
-- One scripted save and immediate reopen showed a blank main page while thumbnails were visible.
-  The saved PDF was intact. A fresh launch and two repeat edit/save/reopen runs rendered correctly.
-  The smoke test can print OK before a PDF loads, so also check page count and visible content.
 - Visual Compare checks the first 100 page positions. A deletion can shift all later visual
   comparisons. Text Compare aligns repeated headings, but identical pages can remain ambiguous.
 - Recovery stores draft edits unencrypted on this device, even for protected PDFs. It skips password
@@ -71,6 +68,19 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-20 · Astra · `feature/round-three` · Blank page after save
+
+- Reproduced on reopen 3 in the previous Mac build. A cancelled page asked a closed PDF worker
+  for text and blocked the queue. Aborting now releases the queue and discards late results.
+- All three cases in [viewer-reopen.test.ts](tests/viewer-reopen.test.ts) failed on `554f590`
+  and pass with the fix. Ran `npm run typecheck`, `npm test` (366/366) and `npm run build`.
+- Ran `npm run dist:mac -- --publish never`, verified and mounted both DMGs with `hdiutil`,
+  copied the apps with `ditto` and ejected the images. Checked ZIPs, hashes and packaged code.
+- On Apple silicon, checked page pixels and text over 30 rapid reopens and 20 edit/save/reopen
+  cycles. Verified watermarks and numbering with pypdf. `INKPAD_SMOKE=1` now waits for the first
+  page and failed as expected for missing and malformed PDFs and a throwing script.
+  Intel launch still needs a compatible Mac. PR #4 stays in draft.
 
 ### 2026-12-20 · Astra · `feature/round-three` · 0.4.0 Mac build
 
