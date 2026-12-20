@@ -25,7 +25,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| _nobody_ | | | |
+| Astra | `feature/round-three` | Round-three review and Mac tests, certsign, home, pagetools, ocr, compare, shared integration and regression tests, HANDOFF.md | 2026-12-20 |
 
 ## Next up
 
