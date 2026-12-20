@@ -24,6 +24,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Astra | `feature/round-three` | README.md, package.json, package-lock.json, Mac packaging and installer checks, HANDOFF.md | 2026-12-20 |
 
 ## Next up
 
