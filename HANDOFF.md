@@ -13,10 +13,11 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-20 by Astra.
 
-- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) tracks `feature/round-three` at
-  v0.4.0. Astra completed the final review. Typecheck, all 374 tests and the build pass.
-- `main` remains at v0.3.0. The local Mac installers were tested at `86176bd` and predate
-  the final review fixes. No tag or GitHub release was published.
+- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
+  `feature/round-three` is at v0.4.0. Typecheck, all 374 tests and the build pass.
+- The Mac DMGs and ZIPs in `release/` were built from `500baf9`. Apple silicon and Intel
+  [passed native installer tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132).
+  `main` stays at v0.3.0. No tag or GitHub release was published.
 
 ## Working on now
 
@@ -24,18 +25,16 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | Mac builds and native installer tests from `500baf9`, temporary `.github/workflows/test-mac-500baf9.yml`, `HANDOFF.md` | 2026-12-20 |
 
 ## Next up
 
 1. Review PR #4. Leave the merge decision to the owner.
-2. Before distribution, rebuild the Mac installers from the approved commit, test startup and
-   PDF reopening on both architectures, and decide on signing and notarization.
+2. Before distribution, decide on Developer ID signing and notarization, then test a downloaded
+   copy on a clean Mac. Rebuild and retest if the app changes.
 
 ## Not tested
 
-- Intel runtime (this Mac rejected the x86_64 binary), a quarantined download on another Mac,
-  a real printer, Windows and Linux.
+- A quarantined download on another Mac, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
@@ -54,7 +53,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   breaks any signature already in it.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
-- The Mac app isn't signed or notarized by Apple.
+- The Mac builds lack Developer ID signing and Apple notarization. Gatekeeper may block them.
 
 ## Decisions to keep
 
@@ -69,6 +68,20 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-20 · Astra · `feature/round-three` · Mac installers from `500baf9`
+
+- Ran `npm ci` and `npm run dist:mac -- --publish never` at the pinned commit in GitHub Actions.
+  Verified the packaged files against the build. Removed the temporary workflow after the run.
+- On native arm64 and x86_64 Macs running macOS 15.8.3, verified and mounted each DMG, copied
+  the app with `ditto`, ejected the image and launched the copy. Checked the ZIPs and launched
+  each extracted app with the saved PDF in dark mode.
+- Each installed app passed 10 rapid reopens and five rotate/save/reopen cycles. Checked pixels,
+  synthetic multilingual OCR text and Bates numbers on pages 2–3. Repeated on local Apple
+  silicon from the mounted DMG and checked the saved PDF with pypdf.
+- Verified both downloaded DMGs, ZIPs, hashes and block maps. Kept the previous build in
+  `release/previous-86176bd/`. Local `npm run typecheck`, `npm test` (374/374), `npm run build`
+  and `git diff --check` passed. Signing, notarization and a quarantined download remain open.
 
 ### 2026-12-20 · Astra · `feature/round-three` · Final review of PR #4
 
