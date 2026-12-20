@@ -24,6 +24,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Astra | `feature/round-three` | Mac builds and native installer tests from `500baf9`, temporary `.github/workflows/test-mac-500baf9.yml`, `HANDOFF.md` | 2026-12-20 |
 
 ## Next up
 
