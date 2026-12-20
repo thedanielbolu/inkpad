@@ -13,10 +13,12 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-20 by Astra.
 
-- `main` and the latest Mac installer are at v0.3.0.
-- `feature/round-three` adds OCR, Compare, certificate signing, page tools and app essentials.
-  Astra finished the review and Mac checks. Typecheck, 363 tests and the production build pass.
-- The version is still 0.3.0. The README still lists the round-three features as “Next”.
+- `main` remains at v0.3.0. [Draft PR #4](https://github.com/thedanielbolu/inkpad/pull/4)
+  tracks `feature/round-three` at v0.4.0. The README covers OCR, Compare, certificate signing,
+  page tools, settings and recovery.
+- Typecheck, all 363 tests and the production build pass. Apple silicon and Intel DMGs and ZIPs
+  were built locally. Both disk images verified and mounted. The Apple silicon app ran after
+  installation. No tag or GitHub release was published.
 
 ## Working on now
 
@@ -24,21 +26,23 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | README.md, package.json, package-lock.json, Mac packaging and installer checks, HANDOFF.md | 2026-12-20 |
 
 ## Next up
 
-1. Update the README and set the version to 0.4.0 before marking the round-three PR ready for review.
-2. Build and check the Mac installer (`npm run dist:mac`).
+1. Launch the Intel build on a compatible Mac and check the first PDF render after a quick reopen.
+2. Review PR #4 and decide on signing and notarization before distributing the app.
 
 ## Not tested
 
-- Real printer, Windows and Linux, packaged round-three installer.
+- Intel app runtime, a quarantined download on another Mac, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crash recovery across multiple
   windows, and recovery storage exhaustion.
 
 ## Known problems
 
+- One scripted save and immediate reopen showed a blank main page while thumbnails were visible.
+  The saved PDF was intact. A fresh launch and two repeat edit/save/reopen runs rendered correctly.
+  The smoke test can print OK before a PDF loads, so also check page count and visible content.
 - Visual Compare checks the first 100 page positions. A deletion can shift all later visual
   comparisons. Text Compare aligns repeated headings, but identical pages can remain ambiguous.
 - Recovery stores draft edits unencrypted on this device, even for protected PDFs. It skips password
@@ -66,6 +70,19 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-20 · Astra · `feature/round-three` · 0.4.0 Mac build
+
+- Updated the README and both package files for 0.4.0. Ran `npm ci`, `npm run typecheck`,
+  `npm test` (363/363), `npm run build` and `npm run dist:mac -- --publish never`. All passed.
+- Verified both DMGs with `hdiutil`, mounted them read-only, checked the Applications shortcuts,
+  copied the apps into separate test folders with `ditto` and ejected the images. Checked bundle
+  versions, CPU types, PDF associations, ZIP integrity, archive hashes and packaged assets.
+- On Apple silicon, ran the packaged app with `INKPAD_SMOKE=1` and scripted edits. Verified
+  rotation, watermark, Bates numbers, OCR on two scanned pages, password add/remove and reopening.
+  Checked saved output with pypdf. See the intermittent render issue above.
+- Intel launch returned “bad CPU type” on this host. Test on a compatible Mac. PR #4 stays in
+  draft. No merge or publication.
 
 ### 2026-12-20 · Astra · `feature/round-three`
 

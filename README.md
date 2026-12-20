@@ -4,77 +4,84 @@
 
 <p align="center"><strong>by Nidelabs</strong></p>
 
-<p align="center">A fast, private PDF editor for Mac (and Windows, Linux and the web).<br>
-Read, comment, fill, sign, edit, organize, protect and convert PDFs. Your files never leave your device.</p>
+<p align="center">A PDF editor for Mac and the web. Read, annotate, fill, sign and organize documents on your device.</p>
 
-## Status
+## What's new in 0.4.0
 
-Early development (v0.3). The Mac app uses Nidelabs' Mercury design: content on plain cards, floating glass controls (tool palette, mode bar with a sliding bubble), one accent colour, light and dark. Working today:
+InkPad is in early development. This version adds five groups of tools to the Mac app and the web editor.
 
-- **Core editor**: continuous viewer with zoom, undo/redo, saving that keeps forms, bookmarks and metadata, protected-PDF fallback; desktop app with native menus, Finder "Open with", recent files and safe saving.
-- **Fill & Sign**: drawn / typed / image signatures and initials with a saved library, fill text, checkmarks and other marks, dates.
-- **Comments**: highlight, underline, strike-out, squiggly; sticky notes with replies; stamps; pen, rectangle, ellipse, line, arrow, eraser; Comments panel. Saved as real PDF annotations.
-- **Edit**: text boxes, edit existing text, images (and paste), white-out, links.
-- **Organize**: page grid with drag-and-drop, insert, blank pages, rotate, delete, duplicate, extract, split, replace, reverse, combine files.
-- **Navigation**: thumbnails, bookmarks (with editing), find with highlights and a results panel, go to page, document properties, attachments.
-- **Forms**: fill interactive PDF forms (values saved as real fields, also in password-protected files), clear / import / export form data, prepare new fields (text, checkbox, radio, dropdown, list, date, signature).
-- **Protect**: true redaction (mark text or areas, Find & Redact with presets for emails, phone, SSN, card numbers…), password protection and removal (AES-256 via qpdf), protected PDFs save losslessly with their security kept, remove hidden information.
-- **Print & Export**: print, export pages as images, text or Word, reduce file size, create PDFs from images (or just open an image).
-
-Next: OCR, compare, certificate signatures, watermark / header & footer / crop, start screen and command palette.
-
-## Features (roadmap)
-
-| | |
+| Task | How to do it on Mac |
 | --- | --- |
-| **View** | Smooth continuous scrolling, zoom (pinch, ⌘-scroll, fit width/page), page thumbnails, bookmarks, attachments, layers, find with match highlighting, document properties. |
-| **Comment** | Highlight, underline, strike-out and squiggly text; sticky notes with replies and resolve; stamps; pen, shapes, lines, arrows, polygons; a Comments panel with search and filters. Comments are saved as real PDF annotations that other apps can edit. |
-| **Fill & Sign** | Fill interactive forms, type anywhere, checkmarks, dates, and reusable drawn / typed / image signatures and initials. |
-| **Edit** | Text boxes with fonts and alignment, edit existing text, images, white-out, links. |
-| **Organize** | Drag-and-drop page grid: reorder, rotate, delete, duplicate, insert (blank, from file, from images), extract, split, replace, combine files. |
-| **Protect** | True redaction (search & redact, patterns for emails, phone numbers, card numbers…), password protection and removal (AES-256), remove hidden information. |
-| **Digital signatures** | Create or import a digital ID (.p12), sign with a visible certificate signature, validate signatures. |
-| **Tools** | OCR (make scans searchable), compress, compare two PDFs (text and visual), watermark, header & footer, Bates numbering, crop, flatten, export to images / text / Word, print, create PDFs from images, prepare forms. |
+| Make a scan searchable | Choose **Tools → Recognize Text (OCR)**, select pages and languages, then save. You can select, highlight and redact recognized text. |
+| Compare two PDFs | Open one PDF and choose **Tools → Compare Files**. Use **Text** for wording changes or **Visual** for page layout. Visual comparison checks the first 100 page positions. |
+| Sign with a certificate | Choose **Tools → Sign with Certificate**. Create or import an RSA digital ID, then place a visible signature or choose an invisible one. Use **Tools → Validate Signatures** to check the saved file. |
+| Prepare pages for sharing | Use the **Document** menu for text or image watermarks, headers and footers, Bates numbering, cropping and flattened copies. Crop by dragging or remove white margins automatically. |
+| Find tools and recover edits | Press **⌘K** for the command palette, **⌘/** for shortcuts or **⌘,** for settings. After an interruption, reopen the same PDF to review any recovery copy. |
 
-Everything runs locally. The only network request is the optional one-time download of OCR language data.
+## Install on Mac
 
-## Install
+InkPad targets macOS 13 or later. To build this version from a checkout, install Node.js 22 and npm, then run these commands from the project root.
 
-### Mac app
-
-Download the latest `.dmg` from [Releases](https://github.com/thedanielbolu/inkpad/releases), open it and drag **InkPad** to Applications.
-The app is not notarized yet, so the first time: right-click InkPad in Applications → **Open** → **Open**.
-
-Or build it yourself:
-
-```bash
-npm install
-npm run dist:mac        # creates release/InkPad-<version>-arm64.dmg (and x64)
+```sh
+npm ci
+npm run dist:mac -- --publish never
 ```
 
-### Web app
+Open the disk image for your Mac in the `release/` folder. Drag **InkPad** to **Applications**, eject the image, then open InkPad from Applications.
 
-```bash
-npm install
-npm run dev             # http://localhost:5173
-```
+| Mac | Disk image |
+| --- | --- |
+| Apple silicon | `InkPad-0.4.0-arm64.dmg` |
+| Intel | `InkPad-0.4.0.dmg` |
 
-The web build (`npm run build`) is a static site in `dist/`. The "Deploy web app" workflow publishes it to GitHub Pages once Pages is enabled for the repo.
+These development builds have no Apple Developer ID signature or notarization. macOS may block them when downloaded. Packaged releases will appear on [GitHub Releases](https://github.com/thedanielbolu/inkpad/releases) when published.
 
-## Develop
+## Work with a PDF
 
-```bash
-npm run dev:desktop     # Electron + Vite with hot reload
+- **Read and navigate.** Scroll continuously, zoom, jump to a page, search with highlighted results, edit bookmarks and inspect attachments or document properties.
+- **Comment.** Highlight, underline or strike through text. Add sticky notes, replies, stamps, drawings and shapes. InkPad saves PDF annotations. Comments from a reopened PDF are read-only in InkPad.
+- **Fill and sign.** Fill interactive forms, prepare new fields and import or export form data. For a handwritten signature or initials, draw, type or use an image in **Fill & Sign**.
+- **Edit and organize.** Change text, add images and links, then drag pages to reorder them. Insert, rotate, duplicate, replace, extract, split or combine pages.
+- **Protect.** Add or remove password protection, remove hidden information, or find and redact text and areas. To remove sensitive content, apply redactions, save a copy and reopen it to check the result. White-out only covers the page visually.
+- **Print and export.** Print, compress a PDF, create PDFs from images or export pages to images, text or Word.
+
+### Certificates and saving
+
+InkPad checks whether the signed content has changed. It does not verify the signer's identity against a trusted certificate authority. Saving rewrites the PDF and can invalidate existing signatures. Keep the signed original and finish editing before signing a new copy.
+
+### Privacy and recovery
+
+Document processing runs on your device. OCR downloads language data the first time you use each language and caches it for offline use. The download does not send PDF pages.
+
+With recovery enabled, InkPad stores a local draft every 20 seconds while you edit. **Draft edits are unencrypted, even for password-protected PDFs.** Password fields and unsaved password changes are excluded. After restoring, reapply any unsaved protection changes. Turning off **Keep a recovery copy while editing** in Settings clears stored drafts.
+
+## Run from source
+
+From a checkout with dependencies installed using `npm ci`, choose one command.
+
+| Command | Result |
+| --- | --- |
+| `npm run dev` | Start the web editor at the local URL printed by Vite. |
+| `npm run dev:desktop` | Start Electron and Vite with live updates. |
+| `npm run desktop` | Build and launch the desktop app. |
+| `npm run build` | Build the static web app in `dist/`. |
+
+The Mac app uses the Mercury interface with light and dark appearances. Add `?ui=mercury` to the development URL to preview it in a browser. Windows and Linux packaging scripts are available. Those builds have not been tested for 0.4.0.
+
+## Contribute
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the core APIs and independent feature modules. Agents should also follow [AGENTS.md](AGENTS.md) and check [HANDOFF.md](HANDOFF.md) for work in progress. Before opening a pull request, run the same checks as CI.
+
+```sh
 npm run typecheck
 npm test
+npm run build
 ```
-
-The code is organised as a small core (document model, viewer, export engine, desktop/web platform layer) plus independent feature modules in `src/features/`. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Built with
 
-[pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0), [pdf-lib](https://github.com/Hopding/pdf-lib) (MIT), [tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0), [qpdf](https://github.com/qpdf/qpdf) via qpdf-wasm (Apache-2.0), [node-forge](https://github.com/digitalbazaar/forge) and [@signpdf](https://github.com/vbuch/node-signpdf), [Electron](https://www.electronjs.org/), [Vite](https://vite.dev/), [Lucide](https://lucide.dev/) icons.
+[pdf.js](https://github.com/mozilla/pdf.js), [pdf-lib](https://github.com/Hopding/pdf-lib), [Tesseract.js](https://github.com/naptha/tesseract.js), [qpdf](https://github.com/qpdf/qpdf) via qpdf-wasm, [node-forge](https://github.com/digitalbazaar/forge), [@signpdf](https://github.com/vbuch/node-signpdf), [Electron](https://www.electronjs.org/), [Vite](https://vite.dev/) and [Lucide](https://lucide.dev/).
 
 ## License
 
-MIT © Nidelabs
+[MIT](LICENSE) © Nidelabs
