@@ -80,13 +80,10 @@ export function itemSubRect(item: TextItem, a: number, b: number): Rect {
   const s1 = item.w * f1;
   const th = item.angle || 0;
   if (Math.abs(th) < 1e-3) return { x: item.x + s0, y: item.y, w: Math.max(0, s1 - s0), h: item.h };
-  // Rotated: rebuild the baseline origin (core places x,y one ascent "up" from it), then bound the box.
+  // Rotate the run's local box around its top-left corner.
   const sin = Math.sin(th), cos = Math.cos(th);
-  const asc = 0.8 * item.h;
-  const bx = item.x + asc * sin, by = item.y + asc * cos;
-  const ux = sin, uy = -cos; // "up" in display space (y down)
   const pts: [number, number][] = [];
-  for (const s of [s0, s1]) for (const t of [-0.2 * item.h, asc]) pts.push([bx + s * cos + t * ux, by + s * sin + t * uy]);
+  for (const s of [s0, s1]) for (const t of [0, item.h]) pts.push([item.x + s * cos - t * sin, item.y + s * sin + t * cos]);
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };

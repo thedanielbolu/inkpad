@@ -123,7 +123,7 @@ describe('compare: view', () => {
     expect(rows[0].textContent).toContain('red');
     expect(rows[0].textContent).toContain('Page 1');
     expect(rows[1].textContent).toContain('An extra page');
-    expect(rows[1].textContent).toContain('Page 2 → 3');
+    expect(rows[1].textContent).toContain('Page 3');
 
     // One page row per page of the longer file; the missing page is a placeholder.
     expect(host.querySelectorAll('.compare-pane')[0].querySelectorAll('.compare-cell')).toHaveLength(3);
@@ -162,7 +162,12 @@ describe('compare: view', () => {
     expect(host.querySelector<HTMLElement>('.compare-slot')!.style.width).toBe(before);
 
     // Close returns to the previous view and frees both files.
+    const pane = host.querySelector('.compare-pane')!;
+    await until(() => !!pane.querySelector('canvas'));
+    const canvas = pane.querySelector('canvas')!;
     host.querySelector<HTMLButtonElement>('[aria-label="Close comparison"]')!.click();
+    expect(pane.querySelector('.compare-cell')).toBeNull();
+    expect(canvas.width).toBe(0);
     expect(app.activeView).toBe('pages');
     expect(host.querySelector('.compare-head')).toBeNull();
     await Promise.resolve();

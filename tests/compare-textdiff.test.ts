@@ -57,6 +57,19 @@ describe('compare: words with provenance', () => {
 });
 
 describe('compare: word diff → change list', () => {
+  it('keeps repeated headers and footers on the page that was removed or inserted', async () => {
+    const all = Array.from({ length: 8 }, (_, i) => page('Quarterly report', `Record ${i + 1}`, 'Balance due'));
+    const shorter = all.filter((_, i) => i !== 4);
+    for (const direct of [4, 4000]) {
+      const del = await compare(all, shorter, direct);
+      const ins = await compare(shorter, all, direct);
+      expect(del.changes.map(c => c.aText)).toEqual(['Quarterly report Record 5 Balance due']);
+      expect(ins.changes.map(c => c.bText)).toEqual(['Quarterly report Record 5 Balance due']);
+      expect([...marksByPage(del.changes, del.A, 'a').keys()]).toEqual([4]);
+      expect([...marksByPage(ins.changes, ins.B, 'b').keys()]).toEqual([4]);
+    }
+  });
+
   it('finds no changes in identical text', async () => {
     const { changes, ops } = await compare([page('Same words here')], [page('Same words here')]);
     expect(changes).toEqual([]);
@@ -174,7 +187,7 @@ describe('compare: change list entries on rotated pages', () => {
     const B: Side = { name: 'b.pdf', owned: null, pages: [ref(0)] };
     const it0 = textItem(changes[0], A, B);
     expect(it0.kind).toBe('deleted');
-    expect(it0.detail).toBe('Page 2 → 1');
+    expect(it0.detail).toBe('Page 2');
     expect(it0.aRect).toEqual(rotateRect(changes[0].aAnchor!.rect, A.pages[1]));
     expect(it0.bRect).toEqual(changes[0].bAnchor!.rect);
   });

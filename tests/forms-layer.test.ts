@@ -44,6 +44,7 @@ function setup(annotations: any[]) {
   const el = document.createElement('div');
   const pv = { id: 'p0', page, layers: new Map([['forms', el]]), visible: true };
   const app = {
+    emit: vi.fn(),
     store: { pages: [page], sources: new Map([['s1', src]]), markDirty: vi.fn(), pageIndex: () => 0, primarySourceId: 's1' },
     viewer: { views: new Map([['p0', pv]]), pageView: () => pv, rerender: vi.fn(), pagesEl: document.createElement('div') },
     ui: { toast: vi.fn() },
@@ -94,5 +95,6 @@ describe('forms layer build', () => {
     el.querySelector<HTMLElement>('[data-annotation-id="40R"] a')!.click();
     expect(forms.changed.has('s1')).toBe(true);
     expect(app.store.markDirty).toHaveBeenCalled();
+    expect(app.emit).toHaveBeenCalledWith('externalChange', 'form');
   });
 });

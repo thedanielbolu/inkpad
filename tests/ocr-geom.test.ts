@@ -49,7 +49,7 @@ function blocks(words: { text: string; x0: number; y0: number; x1: number; y1: n
 function itemBox(it: { x: number; y: number; w: number; h: number; angle: number }) {
   const sin = Math.sin(it.angle), cos = Math.cos(it.angle);
   const asc = 0.8 * it.h;
-  const bx = it.x + asc * sin, by = it.y + asc * cos;
+  const bx = it.x - asc * sin, by = it.y + asc * cos;
   const ux = sin, uy = -cos;
   const pts: number[][] = [];
   for (const s of [0, it.w]) for (const t of [-0.2 * it.h, asc]) pts.push([bx + s * cos + t * ux, by + s * sin + t * uy]);

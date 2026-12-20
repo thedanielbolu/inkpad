@@ -287,7 +287,15 @@ function selected(s: PageSel, total: number) {
   let r = selCache.get(key);
   if (r === undefined) {
     if (selCache.size > 64) selCache.clear();
-    selCache.set(key, (r = selectPages(s, total)));
+    r = selectPages(s, total);
+    // The dialog validates against the original page count. After deletion or extraction,
+    // a now-missing page must not cancel the whole decoration on the surviving positions.
+    if (!r && s.which === 'range') {
+      const parts = s.range.split(/[,;\s]+/).filter(Boolean);
+      const indices = parts.flatMap(range => selectPages({ which: 'range', range }, total) || []);
+      r = [...new Set(indices)].sort((a, b) => a - b);
+    }
+    selCache.set(key, r);
   }
   return r;
 }

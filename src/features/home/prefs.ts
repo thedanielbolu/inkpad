@@ -33,7 +33,7 @@ export function applyDefaultZoom(app: App) {
 
 export const RECENT_CHOICES = [0, 3, 5, 8];
 
-/** Recent files hidden by "Clear…" (the desktop list itself can only be cleared from File › Open Recent). */
+/** Earlier builds kept a list of hidden paths. Respect it until the next clear. */
 export function hiddenRecents(app: App): string[] {
   const v = app.settings.get<unknown>(K.recentHidden, []);
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -60,27 +60,23 @@ export function applyRecentPrefs(app: App) {
   if (title && title.hidden !== !shown) title.hidden = !shown;
 }
 
-/** Paths currently listed as recent files (desktop). */
-async function recentPaths(app: App): Promise<string[]> {
-  try {
-    return (await app.platform.getRecent()).map((r) => r.path);
-  } catch {
-    return [];
-  }
-}
-
 async function clearPrivateData(app: App) {
   const ok = await app.ui.confirmDialog(
     'Clear saved signatures and recent files?',
-    'Your saved signatures and initials are deleted from this device, and the recent files list on the start screen is emptied. Your PDFs are not changed.',
+    'This deletes saved signatures and initials and clears InkPad’s start screen history. Your PDFs, digital IDs and system Open Recent menu are unchanged.',
     { ok: 'Clear', danger: true },
   );
   if (!ok) return;
+  try {
+    await app.platform.clearRecent();
+  } catch (err) {
+    app.reportError('Could not clear recent files', err);
+    return;
+  }
   app.settings.set('fillsign.library', undefined);
   app.settings.set(K.paletteRecent, undefined);
-  const paths = await recentPaths(app);
-  app.settings.set(K.recentHidden, [...new Set([...hiddenRecents(app), ...paths])].slice(-200));
-  applyRecentPrefs(app);
+  app.settings.set(K.recentHidden, undefined);
+  app.shell?.refreshHome();
   app.ui.toast('Cleared saved signatures and recent files.', { kind: 'success' });
 }
 
@@ -135,7 +131,7 @@ export function openPreferences(app: App) {
     ]),
     section('Saving', [
       row('Flatten comments when saving', flatten, { detail: 'Comments become part of the page and can no longer be edited.' }),
-      row('Keep a recovery copy while editing', recovery, { detail: 'Unsaved changes are stored on this device every 20 seconds.' }),
+      row('Keep a recovery copy while editing', recovery, { detail: 'InkPad stores a local draft every 20 seconds. Draft edits are unencrypted, even for protected PDFs.' }),
     ]),
     section('Privacy', [row('Recent files on the start screen', limit), clearBtn]),
   );

@@ -20,6 +20,7 @@ export async function loadDocMeta(app: App) {
   try {
     const src = app.store.source(id);
     const info = ((await src.pdf.getMetadata()).info || {}) as Record<string, any>;
+    if (id !== app.store.primarySourceId) return;
     meta = { title: typeof info.Title === 'string' ? info.Title : '', author: typeof info.Author === 'string' ? info.Author : '' };
   } catch {
     /* no metadata */

@@ -3,19 +3,18 @@
  *
  * While a document has unsaved changes, every 20 s (and when the window is hidden or closed) a
  * snapshot goes to IndexedDB: the DocState JSON, assets, file name/path and time, plus the bytes of
- * every source it uses (stored once per source, by SHA-256, in a separate object store). Snapshots
- * are keyed by the SHA-256 of the file as it is on disk: the bytes that were opened, or after a save,
- * the bytes that were written. Opening a file whose key has a snapshot newer than its last save
- * offers to restore it. Snapshots are deleted on save, close and "Don't save"; at most 5 are kept,
+ * every source it uses (stored once per source, by SHA-256, in a separate object store). A draft
+ * belongs to a path (file name on the web) and a hash of the opened or last saved bytes.
+ * Opening the same file offers to restore it. Save and explicit discard remove the draft. At most 5 are kept,
  * about 300 MB in total.
  *
  * Pure helpers (key, eviction plan) live in recovery-model.ts.
  */
 import type { App } from '../../core/app';
-import type { Asset, DocState, Source } from '../../core/types';
+import type { Asset, DocState, FieldValue, Source } from '../../core/types';
 import { h } from '../../core/ui';
 import { K } from './kit';
-import { MAX_BYTES, formatSnapshotTime, planEviction, recoveryKey, shouldOffer, trimSavedMap, type SnapshotInfo } from './recovery-model';
+import { MAX_BYTES, documentKey, formatSnapshotTime, planEviction, recoveryKey, shouldOffer, trimSavedMap, type SnapshotInfo } from './recovery-model';
 
 const DB_NAME = 'inkpad-recovery';
 const SNAPS = 'snapshots';
@@ -30,11 +29,12 @@ interface SnapshotRecord {
   filePath: string | null;
   /** Snapshot-local id of the primary source. */
   primary: string;
-  sources: { id: string; name: string; hash: string; size: number }[];
+  sources: { id: string; name: string; hash: string; size: number; fields?: FieldValue[] }[];
   state: string;
   assets: Asset[];
   ownSize: number;
   session: string;
+  pendingSecurity?: boolean;
 }
 
 interface BlobRecord {
@@ -88,9 +88,19 @@ const txDone = (tx: IDBTransaction) =>
     tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
   });
 
-async function getSnapshot(key: string): Promise<SnapshotRecord | null> {
+async function getSnapshot(key: string, hash: string, name: string, path: string | null): Promise<SnapshotRecord | null> {
   const db = await openDb();
-  return ((await reqP(db.transaction(SNAPS).objectStore(SNAPS).get(key))) as SnapshotRecord | undefined) || null;
+  const tx = db.transaction(SNAPS, 'readwrite');
+  const snaps = tx.objectStore(SNAPS);
+  const current = await reqP<SnapshotRecord | undefined>(snaps.get(key));
+  if (current) return current;
+  // Migrate a draft from the content-only schema only for its original file.
+  const old = await reqP<SnapshotRecord | undefined>(snaps.get(hash));
+  if (!old || old.filePath !== path || (!path && old.fileName !== name)) return null;
+  snaps.delete(hash);
+  snaps.put({ ...old, key });
+  await txDone(tx);
+  return { ...old, key };
 }
 
 async function getBlob(hash: string): Promise<Uint8Array | null> {
@@ -106,14 +116,14 @@ const info = (s: SnapshotRecord): SnapshotInfo => ({ key: s.key, savedAt: s.save
 /** Drop old snapshots (keep `keep`) and blobs nothing references. */
 async function evict(keep: string | null) {
   const db = await openDb();
-  const tx = db.transaction([SNAPS, BLOBS]);
+  // Decide and delete in the same transaction, so a different window cannot adopt an orphan in between.
+  const tx = db.transaction([SNAPS, BLOBS], 'readwrite');
   const [snaps, blobKeys] = await Promise.all([reqP(tx.objectStore(SNAPS).getAll()), reqP(tx.objectStore(BLOBS).getAllKeys())]);
   const plan = planEviction((snaps as SnapshotRecord[]).map(info), { keep, allBlobs: blobKeys.map(String) });
   if (!plan.deleteKeys.length && !plan.deleteBlobs.length) return;
-  const w = db.transaction([SNAPS, BLOBS], 'readwrite');
-  plan.deleteKeys.forEach((k) => w.objectStore(SNAPS).delete(k));
-  plan.deleteBlobs.forEach((b) => w.objectStore(BLOBS).delete(b));
-  await txDone(w);
+  plan.deleteKeys.forEach((k) => tx.objectStore(SNAPS).delete(k));
+  plan.deleteBlobs.forEach((b) => tx.objectStore(BLOBS).delete(b));
+  await txDone(tx);
 }
 
 async function deleteSnapshot(key: string) {
@@ -160,10 +170,10 @@ export function installRecovery(app: App) {
   let offering = false;
   let discarded = false;
   let warnedSize = false;
-  let lastSaveBytes: Uint8Array | null = null;
+  let blocked = false;
+  let pendingSecurity = false;
   let lockRelease: (() => void) | null = null;
   let lockedKey: string | null = null;
-  let evictedFor: string | null = null;
 
   const enabled = () => app.settings.get<boolean>(K.recovery, true) !== false;
   const savedMap = () => {
@@ -184,44 +194,46 @@ export function installRecovery(app: App) {
     lockRelease = null;
     lockedKey = null;
   };
-  const acquireLock = (key: string) => {
-    if (lockedKey === key) return;
+  const acquireLock = async (key: string, gen: number): Promise<boolean> => {
+    if (gen !== docGen) return false;
+    if (lockedKey === key) return true;
     releaseLock();
-    const locks = (navigator as any).locks;
-    if (!locks?.request) return;
-    lockedKey = key;
-    locks.request(lockName(key), { ifAvailable: true }, (lock: unknown) => (lock ? new Promise<void>((r) => (lockRelease = r)) : undefined)).catch(() => {});
-  };
-  const heldElsewhere = async (key: string) => {
-    const locks = (navigator as any).locks;
-    if (!locks?.query || lockedKey === key) return false;
-    try {
-      const q = await locks.query();
-      return (q.held || []).some((l: { name?: string }) => l.name === lockName(key));
-    } catch {
-      return false;
-    }
+    if (!navigator.locks?.request) return true;
+    // Request atomically. Querying first lets two windows both believe they own the draft.
+    return new Promise(resolve => {
+      navigator.locks.request(lockName(key), { ifAvailable: true }, lock => {
+        if (!lock || gen !== docGen) return resolve(false);
+        lockedKey = key;
+        resolve(true);
+        return new Promise<void>(release => { lockRelease = release; });
+      }).catch(() => resolve(false));
+    });
   };
 
   // ---------------------------------------------------------------- writing
 
   async function writeSnapshot() {
-    if (!enabled() || !store.isOpen || !store.dirty || !changed || writing || restoring || offering || discarded || app.busy) return;
+    if (!enabled() || blocked || !store.isOpen || !store.dirty || !changed || writing || restoring || offering || discarded || app.busy) return;
     if (!keyP) {
       const p = primary();
       if (!p) return;
-      keyP = hashOf(p); // recovery was turned on while this document was open
+      const { fileName, filePath } = store;
+      keyP = hashOf(p).then(hash => documentKey(hash, fileName, filePath));
     }
     writing = true;
     changed = false;
     const gen = docGen;
     try {
       const key = await keyP;
+      if (!(await acquireLock(key, gen))) {
+        if (gen === docGen) changed = true;
+        return;
+      }
       // Hash every source first (cached), then capture the state synchronously so they agree.
       const all = [...store.sources.values()];
       const hashed = new Map<string, string>();
       for (const s of all) hashed.set(s.id, await hashOf(s));
-      if (gen !== docGen || !store.isOpen) return;
+      if (gen !== docGen || !store.isOpen || !store.dirty || discarded || !enabled()) return;
       const state = store.checkpoint();
       const used = new Set(store.pages.map((p) => p.src)); // same tick as the checkpoint
       if (store.primarySourceId) used.add(store.primarySourceId);
@@ -233,10 +245,12 @@ export function installRecovery(app: App) {
           changed = true; // a source arrived while hashing; try again next time
           return;
         }
-        sources.push({ id, name: src.name, hash, size: src.bytes.byteLength });
+        const fields = app.formRecovery?.capture(src);
+        sources.push({ id, name: src.name, hash, size: src.bytes.byteLength, fields });
       }
-      const assets = [...store.assets.values()];
-      const ownSize = state.length + assets.reduce((n, a) => n + (a.url?.length || 0), 0);
+      // The clipboard and undo history can keep assets from deleted objects and other files.
+      const assets = [...store.assets.values()].filter(a => state.includes(JSON.stringify(a.id)));
+      const ownSize = state.length + JSON.stringify(sources).length + assets.reduce((n, a) => n + (a.url?.length || 0), 0);
       const total = ownSize + sources.reduce((n, s) => n + s.size, 0);
       if (total > MAX_BYTES) {
         if (!warnedSize) console.warn('[inkpad] document too large for a recovery copy');
@@ -254,8 +268,10 @@ export function installRecovery(app: App) {
         assets,
         ownSize,
         session,
+        pendingSecurity,
       };
       const db = await openDb();
+      if (gen !== docGen || !enabled() || !store.dirty || discarded) return;
       const tx = db.transaction([SNAPS, BLOBS], 'readwrite');
       const blobs = tx.objectStore(BLOBS);
       for (const s of sources) {
@@ -271,11 +287,8 @@ export function installRecovery(app: App) {
       }
       tx.objectStore(SNAPS).put(rec);
       await txDone(tx);
-      // The set of snapshots only changes when a key is written for the first time.
-      if (evictedFor !== key) {
-        evictedFor = key;
-        await evict(key);
-      }
+      // Replacing a draft can also orphan sources (e.g. an inserted file was removed).
+      await evict(key);
     } catch (err) {
       changed = true;
       console.warn('[inkpad] could not write a recovery copy', err);
@@ -286,39 +299,47 @@ export function installRecovery(app: App) {
 
   // ---------------------------------------------------------------- restoring
 
-  async function restore(snap: SnapshotRecord): Promise<boolean> {
+  async function restore(snap: SnapshotRecord, gen: number): Promise<boolean> {
     const prog = app.ui.progress('Restoring changes');
     restoring = true;
+    const staged: Source[] = [];
     try {
-      const pMeta = snap.sources.find((s) => s.id === snap.primary);
-      if (!pMeta) throw new Error('The recovery copy is incomplete.');
       const cur = primary();
-      const curHash = cur ? await hashOf(cur) : '';
-      if (pMeta.hash !== curHash) {
-        // Saved in place since the copy was made: rebuild from the bytes the edits apply to.
-        prog.set(null, pMeta.name);
-        const bytes = await getBlob(pMeta.hash);
-        if (!bytes) throw new Error('The recovery copy is incomplete.');
-        const ok = await app.openDocument({ name: store.fileName || snap.fileName, bytes, path: store.filePath || undefined, handle: store.fileHandle || undefined });
-        if (!ok) return false;
-      }
-      const ids = new Map<string, string>([[pMeta.id, store.primarySourceId!]]);
-      const others = snap.sources.filter((s) => s.id !== snap.primary);
-      for (let i = 0; i < others.length; i++) {
-        const s = others[i];
-        prog.set((i + 1) / (others.length + 1), s.name);
+      if (!cur) return false;
+      const curHash = await hashOf(cur);
+      const ids = new Map<string, string>();
+      const state = JSON.parse(snap.state) as DocState;
+      // Stage every source before touching the open file. A missing insert, a cancelled password
+      // prompt or a different document opening during recovery must leave it intact.
+      for (const s of snap.sources) {
+        if (gen !== docGen || store.dirty) return false;
+        if (s.id === snap.primary && s.hash === curHash) {
+          ids.set(s.id, cur.id);
+          continue;
+        }
+        prog.set(ids.size / snap.sources.length, s.name);
         const bytes = await getBlob(s.hash);
         if (!bytes) throw new Error(`The recovery copy of “${s.name}” is missing.`);
         const src = await app.loadSource({ name: s.name, bytes });
         if (!src) throw new Error(`“${s.name}” could not be loaded.`);
-        store.addSource(src);
+        staged.push(src);
         ids.set(s.id, src.id);
       }
-      const state = JSON.parse(snap.state) as DocState;
+      const primaryId = ids.get(snap.primary);
+      if (!primaryId || !state.pages.length) throw new Error('The recovery copy is incomplete.');
       for (const p of state.pages) {
         const id = ids.get(p.src);
         if (!id) throw new Error('The recovery copy is incomplete.');
         p.src = id;
+      }
+      if (gen !== docGen || store.dirty || !enabled()) return false;
+      for (const src of staged) store.addSource(src);
+      staged.length = 0;
+      if (primaryId !== cur.id) {
+        // After Save As the editing model still refers to the original bytes. Keep the
+        // current file for its password protection, signature checks and undo.
+        store.recoveryBaseId = cur.id;
+        store.primarySourceId = primaryId;
       }
       for (const a of snap.assets || []) if (!store.asset(a.id)) store.addAsset(a);
       store.transact(
@@ -330,9 +351,10 @@ export function installRecovery(app: App) {
         },
         { structure: true, pages: 'all', meta: true },
       );
+      for (const src of snap.sources) {
+        if (src.fields?.length) app.formRecovery?.restore(store.source(ids.get(src.id)!), src.fields);
+      }
       store.markDirty();
-      keyP = Promise.resolve(snap.key);
-      acquireLock(snap.key);
       changed = true;
       app.ui.toast('Your unsaved changes are back.', { kind: 'success' });
       return true;
@@ -340,6 +362,7 @@ export function installRecovery(app: App) {
       app.reportError('Could not restore the changes', err);
       return false;
     } finally {
+      for (const src of staged) void src.pdf.loadingTask.destroy().catch(() => {});
       restoring = false;
       prog.close();
     }
@@ -350,20 +373,28 @@ export function installRecovery(app: App) {
     if (!src || !enabled()) return;
     offering = true;
     try {
-      const key = await (keyP = hashOf(src));
+      const { fileName, filePath } = store;
+      const hash = await hashOf(src);
       if (gen !== docGen) return;
-      const elsewhere = await heldElsewhere(key);
-      acquireLock(key);
-      if (elsewhere) return; // another window is editing this file right now
-      const snap = await getSnapshot(key);
+      const key = await (keyP = documentKey(hash, fileName, filePath));
+      if (!(await acquireLock(key, gen)) || gen !== docGen) return;
+      const snap = await getSnapshot(key, hash, fileName, filePath);
       if (!snap || gen !== docGen) return;
+      if (store.dirty) {
+        blocked = true;
+        app.ui.toast('A recovery copy exists. Reopen this file to review it before making changes.', { kind: 'warn' });
+        return;
+      }
       if (!shouldOffer(snap.savedAt, savedMap()[key])) {
         void deleteSnapshot(key).catch(() => {});
         return;
       }
       const d = app.ui.dialog({
         title: `Restore unsaved changes from ${formatSnapshotTime(snap.savedAt)}?`,
-        body: h('p', null, `InkPad kept a copy of changes to “${snap.fileName}” that were not saved. Restore them to continue where you left off, or discard them to keep the file as it is.`),
+        body: h('div', null,
+          h('p', null, `InkPad kept a copy of changes to “${snap.fileName}” that were not saved. Restore them to continue where you left off, or discard them to keep the file as it is.`),
+          snap.pendingSecurity ? h('p', null, 'Recovery keeps the protection of the file on disk. Reapply any unsaved password or permission changes before saving.') : null,
+        ),
         actions: [
           { label: 'Discard changes', value: 'discard', danger: true },
           { label: 'Restore', value: 'restore', primary: true },
@@ -373,8 +404,11 @@ export function installRecovery(app: App) {
       const r = await d.result;
       if (gen !== docGen) return;
       offering = false;
-      if (r === 'restore') await restore(snap);
-      else if (r === 'discard') await deleteSnapshot(key);
+      if (r === 'restore') {
+        const ok = await restore(snap, gen);
+        if (gen === docGen) blocked = !ok;
+      } else if (r === 'discard') await deleteSnapshot(key);
+      else blocked = true; // Esc or closing the prompt is not permission to overwrite the draft.
     } catch (err) {
       console.warn('[inkpad] recovery check failed', err);
     } finally {
@@ -385,16 +419,15 @@ export function installRecovery(app: App) {
   // ---------------------------------------------------------------- events
 
   store.on('doc', () => {
-    if (restoring) return;
     const gen = ++docGen;
-    const oldKey = keyP;
     keyP = null;
+    pendingSecurity = false;
     changed = false;
     discarded = false;
     offering = false;
-    lastSaveBytes = null;
+    blocked = false;
+    warnedSize = false;
     releaseLock();
-    if (oldKey) void oldKey.then((k) => deleteSnapshot(k)).catch(() => {});
     if (store.isOpen) void checkForSnapshot(gen);
   });
   store.on('change', (c) => {
@@ -406,31 +439,37 @@ export function installRecovery(app: App) {
     if (d) changed = true;
   });
 
-  // Remember the exact bytes written by Save, so the key follows the file on disk.
-  app.registerExportHook({
-    id: 'home-recovery',
-    order: 1_000_000,
-    postProcess(bytes, opts) {
-      if (opts.purpose === 'save') lastSaveBytes = bytes;
-      return bytes;
-    },
+  app.on('externalChange', kind => {
+    if (kind === 'security') pendingSecurity = true;
+    changed = true;
+  });
+  app.on('settings', ({ key, value }) => {
+    if (key !== K.recovery) return;
+    ++docGen;
+    offering = blocked = false;
+    releaseLock();
+    changed = !!value && store.dirty;
   });
 
-  app.on('saved', () => {
-    const bytes = lastSaveBytes;
-    lastSaveBytes = null;
-    changed = false;
+  // Take only the bytes actually written, never a cancelled export or a parallel save-copy.
+  app.on('saved', ({ bytes }) => {
+    const gen = ++docGen;
+    changed = offering = false;
+    pendingSecurity = false;
     const oldP = keyP;
-    const newP = bytes ? recoveryKey(bytes) : oldP;
+    const { fileName, filePath } = store;
+    const newP = recoveryKey(bytes).then(hash => documentKey(hash, fileName, filePath));
     keyP = newP;
+    const ownsOld = !blocked && (!navigator.locks?.request || !!lockedKey);
+    blocked = false;
     const t = Date.now();
     void (async () => {
-      const oldKey = oldP ? await oldP : null;
-      const newKey = newP ? await newP : null;
-      markSavedKey([oldKey, newKey], t);
-      if (newKey) acquireLock(newKey);
+      const oldKey = oldP && ownsOld ? await oldP : null;
       if (oldKey) await deleteSnapshot(oldKey);
-      if (newKey && newKey !== oldKey) await deleteSnapshot(newKey);
+      const newKey = await newP;
+      if (!enabled() || !(await acquireLock(newKey, gen))) return;
+      markSavedKey([oldKey, newKey], t);
+      if (newKey !== oldKey) await deleteSnapshot(newKey);
     })().catch((err) => console.warn('[inkpad] recovery cleanup failed', err));
   });
 
@@ -439,7 +478,7 @@ export function installRecovery(app: App) {
   app.confirmDiscard = async () => {
     const wasDirty = store.dirty;
     const ok = await confirmDiscard();
-    if (ok && wasDirty && store.dirty) {
+    if (ok && wasDirty && store.dirty && !blocked && (!navigator.locks?.request || lockedKey)) {
       discarded = true;
       const p = keyP;
       if (p) await withTimeout(p.then((k) => deleteSnapshot(k)).catch(() => {}), 1500);

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { App } from '../src/core/app';
+import type { Source } from '../src/core/types';
+import certsign from '../src/features/certsign';
+import { wrapP12 } from '../src/features/certsign/ids';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, StandardFonts, degrees } from 'pdf-lib';
 import { createDigitalId, exportDigitalId, fromBase64, importDigitalId, unlockDigitalId, WrongPasswordError, addId, listIds, removeId, type DigitalId } from '../src/features/certsign/ids';
 import { SignRefusedError, displayToPdf, layoutAppearance, resolvePlacement, signPdfBytes, widgetRectFor } from '../src/features/certsign/sign';
@@ -20,6 +24,15 @@ const PASSWORD = 'correct horse';
 const getId = () => (shared ??= createDigitalId({ name: 'Ada Lovelace', email: 'ada@example.com', org: 'Analytical Engines', country: 'GB', password: PASSWORD }));
 
 describe('digital IDs', () => {
+  it('requires a local password before storing a passwordless import', async () => {
+    const { key, cert } = unlockDigitalId(await getId(), PASSWORD);
+    const file = wrapP12(key, [cert], '', 'Test');
+    expect(() => importDigitalId(file, '')).toThrow(/password/);
+    const id = importDigitalId(file, '', PASSWORD);
+    expect(() => unlockDigitalId(id, '')).toThrow(WrongPasswordError);
+    expect(unlockDigitalId(id, PASSWORD).cert.serialNumber).toBe(cert.serialNumber);
+  }, 60000);
+
   it('creates a self-signed RSA 2048 / SHA-256 ID valid for 5 years', async () => {
     const id = await getId();
     expect(id.name).toBe('Ada Lovelace');
@@ -61,6 +74,42 @@ describe('digital IDs', () => {
 });
 
 describe('signing and validation', () => {
+  it('rechecks the saved revision instead of showing the old source signature after Save As', async () => {
+    const id = await getId();
+    const bytes = await samplePdf();
+    const signed = await signPdfBytes(bytes, { p12: fromBase64(id.p12), password: PASSWORD, name: id.name });
+    const app = new App();
+    certsign.install(app);
+    const el = document.createElement('div');
+    const unmount = app.registry.panels.find(p => p.id === 'signatures')!.mount(el, app);
+    app.store.addSource({ id: 's', bytes: signed, name: 'signed.pdf' } as Source);
+    app.store.state.pages = [{ id: 'p', src: 's', index: 0, rotate: 0, w: 612, h: 792, objs: [] }];
+    app.store.emit('doc');
+    await app.run('validate-signatures');
+    expect(el.textContent).toContain('The signature is valid.');
+    app.emit('saved', { name: 'copy.pdf', bytes });
+    expect(el.textContent).toContain('no digital signatures');
+    await app.run('validate-signatures');
+    expect(el.textContent).toContain('no digital signatures');
+    unmount?.();
+  }, 60000);
+
+  it('round-trips literal punctuation in signature details', async () => {
+    const id = await getId();
+    const reason = 'Review ) team A \\ final (';
+    const signed = await signPdfBytes(await samplePdf(), { p12: fromBase64(id.p12), password: PASSWORD, name: id.name, reason });
+    await PDFDocument.load(signed);
+    expect((await validateSignatures(signed))[0]).toMatchObject({ status: 'valid', reason });
+  }, 60000);
+
+  it('rejects non-hex data in the signature contents', async () => {
+    const id = await getId();
+    const signed = await signPdfBytes(await samplePdf(), { p12: fromBase64(id.p12), password: PASSWORD, name: id.name });
+    const [raw] = findSignatures(signed);
+    signed[raw.byteRange[2] - 2] = 'Z'.charCodeAt(0);
+    expect((await validateSignatures(signed))[0].status).toBe('invalid');
+  }, 60000);
+
   it('signs a document invisibly and validates it', async () => {
     const id = await getId();
     const pdf = await samplePdf();

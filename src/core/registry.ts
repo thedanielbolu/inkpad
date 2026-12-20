@@ -177,6 +177,8 @@ export interface PageLayer {
   z: number;
   /** When false the layer element ignores the pointer (default false). */
   interactive?: boolean;
+  /** Include this layer's text in the selection used by markup and redaction tools. */
+  selectableText?: boolean;
   /** Called when the page view becomes visible or the scale changes. Fill/refresh `el`. */
   render(el: HTMLElement, pv: PageView, app: App): void | Promise<void>;
   /** Called when the page view is torn down. */

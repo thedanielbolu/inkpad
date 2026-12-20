@@ -97,6 +97,14 @@ describe('page selection and numbering', () => {
     const texts = [0, 1, 2].map((i) => (batesItems(input({ [KEY_BATES]: b }, i, 3))[0] as any).text);
     expect(texts).toEqual(['ACME0100', 'ACME0101', 'ACME0102']);
   });
+  it('keeps surviving positions when the output is shorter than the original range', () => {
+    const pages = { which: 'range' as const, range: '1,3-5,8' };
+    expect(selectPages(pages, 2)).toBeNull(); // still rejected as new input
+    const extras = { [KEY_BATES]: { pages, prefix: 'A', digits: 2 } };
+    expect(batesItems(input(extras, 0, 2))[0]).toMatchObject({ text: 'A01' });
+    expect(batesItems(input(extras, 1, 2))).toEqual([]);
+    expect(batesItems(input(extras, 2, 3))[0]).toMatchObject({ text: 'A02' });
+  });
 });
 
 // ------------------------------------------------------------------ layout

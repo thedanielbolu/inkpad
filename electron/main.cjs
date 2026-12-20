@@ -60,13 +60,23 @@ async function getRecent() {
     return [];
   }
 }
-async function addRecent(p) {
+// File opens, saves and Clear can come from different windows. Serialize modifications so
+// an earlier read-modify-write cannot put a cleared list back.
+let recentWrite = Promise.resolve();
+function updateRecent(fn) {
+  const next = recentWrite.then(fn);
+  recentWrite = next.catch(() => {});
+  return next;
+}
+function addRecent(p) {
   if (!p) return;
   app.addRecentDocument(p);
-  const list = (await getRecent()).filter((r) => r.path !== p);
-  list.unshift({ name: path.basename(p), path: p });
-  await fs.mkdir(app.getPath('userData'), { recursive: true });
-  await fs.writeFile(RECENT_FILE(), JSON.stringify(list.slice(0, 15), null, 2)).catch(() => {});
+  return updateRecent(async () => {
+    const list = (await getRecent()).filter((r) => r.path !== p);
+    list.unshift({ name: path.basename(p), path: p });
+    await fs.mkdir(app.getPath('userData'), { recursive: true });
+    await fs.writeFile(RECENT_FILE(), JSON.stringify(list.slice(0, 15), null, 2));
+  }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ windows
@@ -264,7 +274,8 @@ ipcMain.handle('window:new', (_e, files) => {
 });
 
 ipcMain.on('recent:add', (_e, p) => void addRecent(p));
-ipcMain.handle('recent:get', () => getRecent());
+ipcMain.handle('recent:get', () => recentWrite.then(getRecent));
+ipcMain.handle('recent:clear', () => updateRecent(() => fs.rm(RECENT_FILE(), { force: true })));
 ipcMain.handle('shell:open', (_e, url) => {
   if (typeof url === 'string' && /^(https?|mailto):/i.test(url)) shell.openExternal(url);
 });

@@ -10,6 +10,8 @@
  * string | string[]}; check box and radio -> {value: boolean} per widget.
  */
 
+import type { FieldValue } from '../../core/types';
+
 /** A widget entry of `pdf.getFieldObjects()` (pdf.js). */
 export interface FieldObject {
   id: string;
@@ -19,6 +21,7 @@ export interface FieldObject {
   defaultValue?: any;
   exportValues?: any;
   editable?: boolean;
+  password?: boolean;
   multipleSelection?: boolean;
   items?: { exportValue?: string; displayValue?: string }[];
   page?: number;
@@ -32,9 +35,18 @@ export type FieldMap = Map<string, FieldObject[]>;
 export type FormValue = string | string[];
 export type StorageGet = (id: string) => { value?: unknown } | undefined;
 
-export interface StorageUpdate {
-  id: string;
-  value: string | string[] | boolean;
+export type StorageUpdate = FieldValue;
+
+/** Only changed, non-password widgets. Never persist the whole PDF.js storage object. */
+export function recoveryValues(fields: FieldMap, get: StorageGet): StorageUpdate[] {
+  const out: StorageUpdate[] = [];
+  for (const [, widgets] of valueFields(fields)) for (const w of widgets) {
+    if (w.password) continue;
+    const value = get(w.id)?.value;
+    if (typeof value === 'string' || typeof value === 'boolean' || (Array.isArray(value) && value.every(x => typeof x === 'string')))
+      out.push({ id: w.id, value });
+  }
+  return out;
 }
 
 const OFF = 'Off';

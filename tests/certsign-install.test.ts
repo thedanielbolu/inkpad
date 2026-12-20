@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/core/app';
 import feature from '../src/features/certsign';
+import home from '../src/features/home';
+import protect from '../src/features/protect';
 
 describe('certsign feature wiring', () => {
   const app = new App();
@@ -22,7 +24,12 @@ describe('certsign feature wiring', () => {
   });
 
   it('signs last, and only when a signing save is in progress', async () => {
-    const hooks = reg.sortedHooks().filter((h) => h.postProcess);
+    const integrated = new App();
+    feature.install(integrated);
+    protect.install(integrated);
+    home.install(integrated);
+    const hooks = integrated.registry.sortedHooks().filter((h) => h.postProcess);
+    expect(hooks.map(h => h.id)).toContain('protect-encrypt');
     const mine = hooks.find((h) => h.id === 'certsign-sign')!;
     expect(mine.order).toBe(1000);
     expect(hooks[hooks.length - 1]).toBe(mine);

@@ -154,8 +154,10 @@ export class Viewer extends Emitter<ViewerEvents> {
       pv.layers.set(layer.id, lel);
       inner.append(lel);
     }
-    textLayer.addEventListener('pointerdown', () => textLayer.classList.add('selecting'));
-    document.addEventListener('pointerup', () => textLayer.classList.remove('selecting'));
+    textLayer.addEventListener('pointerdown', () => {
+      textLayer.classList.add('selecting');
+      document.addEventListener('pointerup', () => textLayer.classList.remove('selecting'), { once: true });
+    });
     this.io.observe(el);
     return pv;
   }
@@ -861,7 +863,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     if (!pv) return;
     // Let the browser handle selected text (Copy).
     const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && pv.textLayer.contains(sel.anchorNode)) return;
+    if (sel && !sel.isCollapsed && this.textLayers(pv).some(layer => layer.contains(sel.anchorNode))) return;
     e.preventDefault();
     const store = this.app.store;
     const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
@@ -934,8 +936,23 @@ export class Viewer extends Emitter<ViewerEvents> {
     return { pageId: f.page.id, rect: unionRects(objs) };
   }
 
+  private textLayers(pv: PageView) {
+    const layers = [pv.textLayer];
+    for (const layer of this.app.registry.pageLayers) {
+      const el = layer.selectableText && pv.layers.get(layer.id);
+      if (el && !el.hidden) layers.push(el);
+    }
+    return layers;
+  }
+
+  /** Let native text selection handle drags on glyphs in any selectable page layer. */
+  isTextTarget(pv: PageView, target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && !target.classList.contains('endOfContent')
+      && this.textLayers(pv).some(layer => layer !== target && layer.contains(target));
+  }
+
   /**
-   * Current text selection on the pdf.js text layer as rectangles in page coordinates,
+   * Current selection across native and recognized text as rectangles in page coordinates,
    * grouped per page. Used by highlight/underline/strike-out/redact tools.
    */
   textSelectionRects(): { pageId: string; rects: Rect[]; text: string }[] {
@@ -944,11 +961,11 @@ export class Viewer extends Emitter<ViewerEvents> {
     const out = new Map<string, { pageId: string; rects: Rect[]; text: string }>();
     for (let i = 0; i < sel.rangeCount; i++) {
       const range = sel.getRangeAt(i);
-      for (const pv of this.views.values()) {
-        if (!range.intersectsNode(pv.textLayer)) continue;
+      for (const pv of this.views.values()) for (const layer of this.textLayers(pv)) {
+        if (!range.intersectsNode(layer)) continue;
         const r = document.createRange();
         try {
-          r.selectNodeContents(pv.textLayer);
+          r.selectNodeContents(layer);
           if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
           if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
         } catch {

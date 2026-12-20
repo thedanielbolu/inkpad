@@ -250,17 +250,14 @@ export function textFrame(word: Pick<OcrWord, 'x' | 'y' | 'w' | 'h' | 'b'>, rot:
 }
 
 /**
- * A stored word as a core TextItem. Rotated items follow the convention of the core pdf.js items
- * (x,y = baseline origin moved by 0.8·h along (-sin, -cos)), so search highlights land on the box.
+ * A stored word as a core TextItem, anchored at the top left in the word's writing direction.
  */
 export function wordToTextItem(word: OcrWord, rot: Rot): TextItem {
-  const f = textFrame(word, rot, 0.8 * (rot === 90 || rot === 270 ? word.w : word.h));
-  const d = DIR[rot];
-  const asc = 0.8 * f.height;
+  const f = textFrame(word, rot);
   return {
     str: word.t,
-    x: rot === 0 ? word.x : f.bx - asc * d.sin,
-    y: rot === 0 ? word.y : f.by - asc * d.cos,
+    x: f.tlx,
+    y: f.tly,
     w: f.len,
     h: f.height,
     fontSize: f.height,

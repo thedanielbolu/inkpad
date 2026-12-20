@@ -52,7 +52,7 @@ function itemBox(it: TextItem, s0: number, s1: number, t0: number, t1: number): 
   const cos = Math.cos(a);
   const sin = Math.sin(a);
   // Items are anchored one ascent "up" from the baseline start (see core getPdfTextItems).
-  const bx = it.x + ASC * it.h * sin;
+  const bx = it.x - ASC * it.h * sin;
   const by = it.y + ASC * it.h * cos;
   const xs: number[] = [];
   const ys: number[] = [];
@@ -164,7 +164,7 @@ export function objectText(o: Obj): TextItem[] {
       const down = pad + k * lh * size + lead + ASC * size; // baseline below the block top
       const bx = ox + pad * cos - down * sin;
       const by = oy + pad * sin + down * cos;
-      out.push({ ...base, str: line, x: bx - ASC * size * sin, y: by - ASC * size * cos, w: textWidth(line, size, mono), angle: a });
+      out.push({ ...base, str: line, x: bx + ASC * size * sin, y: by - ASC * size * cos, w: textWidth(line, size, mono), angle: a });
     });
     return out;
   }

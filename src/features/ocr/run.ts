@@ -84,7 +84,11 @@ export async function runOcr(app: App, opts: OcrOptions): Promise<void> {
       }
     } else todo = targets;
 
-    if (!todo.length) return;
+    if (prog.cancelled) throw new OcrCancelled();
+    if (!todo.length) {
+      app.ui.toast(`${targets.length === 1 ? 'This page already has' : 'These pages already have'} text. To recognize ${targets.length === 1 ? 'it' : 'them'} anyway, turn off “Skip pages that already have text”.`, { kind: 'info', ms: 7000 });
+      return;
+    }
 
     // 2. Engine and language data.
     const have = new Set(downloadedLangs(app));
@@ -112,11 +116,12 @@ export async function runOcr(app: App, opts: OcrOptions): Promise<void> {
         background: 'white',
         signal: ctl.signal,
       });
-      if (ctl.signal.aborted) throw new OcrCancelled();
-      canvas = rotateCanvas(canvas, rot);
       let blocks;
       try {
+        if (prog.cancelled || ctl.signal.aborted) throw new OcrCancelled();
+        canvas = rotateCanvas(canvas, rot);
         blocks = await engine.recognize(canvas, scale * 72, (f) => prog.set((k + Math.max(0, Math.min(1, f))) / n, `${label} (${Math.round(f * 100)}%)`));
+        if (prog.cancelled || ctl.signal.aborted) throw new OcrCancelled();
       } finally {
         canvas.width = canvas.height = 0;
         canvas = null;
@@ -163,10 +168,6 @@ export async function runOcr(app: App, opts: OcrOptions): Promise<void> {
   }
   if (cancelled) {
     app.ui.toast(committed.length ? `Stopped. Text was recognized on ${plural(committed.length, 'page')}; undo to remove it.` : 'Text recognition was cancelled.', { kind: 'info' });
-    return;
-  }
-  if (!todo.length) {
-    app.ui.toast(`${targets.length === 1 ? 'This page already has' : 'These pages already have'} text. To recognize ${targets.length === 1 ? 'it' : 'them'} anyway, turn off “Skip pages that already have text”.`, { kind: 'info', ms: 7000 });
     return;
   }
   if (!words) {

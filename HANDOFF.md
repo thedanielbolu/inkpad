@@ -11,13 +11,12 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated: 2026-12-20 by Claude.
+Last updated 2026-12-20 by Astra.
 
-- `main` is v0.3.0: core editor, Fill & Sign, Comments, Edit, Organize, Navigation, Print & Export,
-  Forms, Protect, and the Mercury design for the Mac app. This is also the last installer built.
-- `feature/round-three` adds OCR, Compare, digital signatures, page tools and app essentials. It has no
-  pull request yet. The version number is still 0.3.0 and the README still lists these as "Next".
-- Checks on `feature/round-three`, run 2026-12-20: typecheck clean, 351 of 351 tests pass, build succeeds.
+- `main` and the latest Mac installer are at v0.3.0.
+- `feature/round-three` adds OCR, Compare, certificate signing, page tools and app essentials.
+  Astra finished the review and Mac checks. Typecheck, 363 tests and the production build pass.
+- The version is still 0.3.0. The README still lists the round-three features as “Next”.
 
 ## Working on now
 
@@ -25,83 +24,28 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | Round-three review and Mac tests, certsign, home, pagetools, ocr, compare, shared integration and regression tests, HANDOFF.md | 2026-12-20 |
 
 ## Next up
 
-1. **Astra:** review the round-three code and test it in the Mac app. See "For Astra" below.
-2. After that, open to anyone: update the README status, set the version to 0.4.0, and open a pull request
-   into `main`.
-3. Build the Mac installer (`npm run dist:mac`).
-
-## For Astra: review and test round three
-
-Assigned by the owner on 2026-12-20. Claude is staying out of this code until you log that you're done.
-
-**Set up.** Use your own clone, on branch `feature/round-three`. Run `npm ci`, then add your row to
-"Working on now" and push it.
-
-**1. Review the code.** Round three is everything in `git diff 70ff131..ec3b78d`. The earlier review hit a
-usage limit and reported nothing, so start fresh. Look for real bugs that affect a user: wrong or lost
-content in saved PDFs, crashes, leaks, and privacy or security problems. Style is not the point.
-
-| Folder in `src/features/` | Look hardest at |
-| --- | --- |
-| `certsign` | Signing and validation are correct. Private keys and passwords are never saved or logged unprotected. Signing is the last step of a save. |
-| `home` | Recovery never restores onto the wrong document or loses work. Snapshots are cleaned up. Settings take effect. |
-| `pagetools` | Saved output matches the preview, including on rotated pages and after pages are reordered, deleted or extracted. |
-| `ocr` | Cancel works at every stage. Words land in the right place on rotated pages. Redacted words never reach the saved file. |
-| `compare` | Memory is released on close. Highlights are right on rotated pages. Large files stay usable. See the page-number problem under "Known problems". |
-
-**2. Test in the Mac app.** Build and open it with `npm run desktop`. Round three has only run in a browser,
-so do these in the app itself:
-
-- OCR on a scanned page, including the first-time language download, Cancel, and OCR again while offline.
-- Sign with a visible signature and with an invisible one. Reopen each file and validate it.
-- Add a password, save, reopen, then remove the password. This uses wasm, like OCR.
-- Compare two files in both Text and Visual mode.
-- Text and image watermarks, header & footer, Bates numbers, crop by dragging, "Remove white margins" and a
-  flattened copy. Open each saved file in Preview to confirm it looks the same.
-- Quit by force with unsaved changes, reopen the file and restore them.
-- Change every setting and confirm it takes effect. Open a menu command while a dialog is already open.
-- Light mode, dark mode, and a small window.
-
-**3. Fix and report.** Fix the bugs you confirm, with a regression test where one is possible. Put anything
-you leave under "Known problems". In your log entry, list what you reviewed, what you tested and the result
-of each, and what you didn't get to. Don't merge into `main`.
-
-**Good to know**
-
-- Test PDFs aren't in the repo. `public/samples/` is ignored by Git, so put your own there. Include a form,
-  a rotated page, a scan, a password-protected file and something with 100 or more pages.
-- `INKPAD_SMOKE=1 npx electron . file.pdf` starts the built app hidden, prints `SMOKE OK` and exits. Add
-  `INKPAD_SHOT=shot.png` for a screenshot and `INKPAD_THEME=light` or `dark` to pick the look. Both use a
-  throwaway profile, so they don't touch an installed copy. Run `npm run build` first.
-- `npm run desktop` uses the normal profile and allows one copy at a time. Quit an installed InkPad first.
+1. Update the README and set the version to 0.4.0 before marking the round-three PR ready for review.
+2. Build and check the Mac installer (`npm run dist:mac`).
 
 ## Not tested
 
-- The app starts in Electron with round three in it, but none of the five features has been used there. OCR loads a worker and wasm files, which may behave
-  differently under the app's `app://` address than on the dev server. Password protection uses wasm
-  too and has only been tested in a browser.
-- Visible certificate signatures (drag a box on the page). Only invisible signing was tested.
-- Settings: the dialog opens, but nobody has checked that each setting takes effect.
-- Image watermarks, visual compare, crop by dragging, "Remove white margins", flattened copies.
-- Printing to a real printer.
-- Windows and Linux builds.
+- Real printer, Windows and Linux, packaged round-three installer.
+- Third-party certificate readers and trust chains, simultaneous crash recovery across multiple
+  windows, and recovery storage exhaustion.
 
 ## Known problems
 
-- **Compare, page number:** removing page 5 of a file with near-identical pages was reported as
-  "Deleted · Page 4". Probably the diff lining up on repeated text. Not fixed.
-- **OCR text can't be highlighted:** `viewer.textSelectionRects()` only reads the PDF's own text layer, so
-  the markup and redact-from-selection tools ignore text selected on scanned pages.
-- **Rotated text boxes:** `getPdfTextItems` in `src/core/pdf.ts` probably has the wrong sign for `x` when the
-  text angle isn't 0. `src/features/navigate/match.ts` works around it. If you fix core, remove that too.
+- Visual Compare checks the first 100 page positions. A deletion can shift all later visual
+  comparisons. Text Compare aligns repeated headings, but identical pages can remain ambiguous.
+- Recovery stores draft edits unencrypted on this device, even for protected PDFs. It skips password
+  fields. Reapply unsaved password and permission changes after restoring. In the browser, identical
+  files with the same name share a draft key. Desktop uses the path and content.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
-- **Stacked dialogs:** running a command while a dialog is open puts a second dialog on top.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
   breaks any signature already in it.
 - **Printing** sends page images, not sharp text.
@@ -121,6 +65,26 @@ of each, and what you didn't get to. Don't merge into `main`.
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-20 · Astra · `feature/round-three`
+
+- Reviewed `70ff131..ec3b78d` across all five features and their shared save, viewer and desktop code.
+  Fixed stale signature reports, passwordless ID storage, draft identity and cleanup, missing form
+  edits, page ranges and crops, OCR selection and cancellation, rotated text, Compare alignment
+  and canvas cleanup, theme switching, units, recents and menu commands over dialogs.
+- Ran `npm ci`, `npm run desktop` and scripted checks in the built Mac Electron app with isolated
+  profiles and synthetic files. Visible and invisible signatures validated after reopening and with
+  OpenSSL. Password add, reopen, remove and reopen passed, including a restored four-page file.
+- OCR download, cancel during download and recognition, blocked-network rerun, rotations, highlight
+  and redaction passed. Reopened text and rendered output omitted the redacted word. Compare found
+  page 5 deleted and the price change on 7 → 6 in 105 vs 104 pages. Checked rotated highlights,
+  Visual mode and released canvases on close.
+- Checked text and image watermarks, header/footer, Bates, drag and automatic crops, extraction and
+  flattening in Preview. Also checked saved page boxes, numbering, fields and text after page edits.
+- Force-quit recovery restored edits to the right file, skipped its twin and cleaned up on save or
+  discard. Tested every setting, a menu command during Settings, both themes and an 820 × 500 window.
+- `npm run typecheck`, `npm test` (363/363), `npm run build` and light/dark Electron smoke checks
+  passed. Release work and remaining checks are listed above. No merge.
 
 ### 2026-12-20 · Claude · `feature/round-three` (handover)
 

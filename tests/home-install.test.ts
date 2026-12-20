@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../src/core/app';
+import { App, Settings } from '../src/core/app';
 import feature from '../src/features/home';
 import { paletteItems } from '../src/features/home/palette';
 import { shortcutGroups } from '../src/features/home/shortcuts';
@@ -155,6 +155,14 @@ describe('home feature wiring', () => {
     await hook.beforeExport!(print, app);
     expect(print.flattenAnnotations).toBeUndefined();
     app.settings.set('home.flattenOnSave', false);
+  });
+
+  it('does not restore private data cleared by another window on the next settings change', () => {
+    app.settings.set('fillsign.library', ['saved']);
+    const other = new Settings(() => {});
+    app.settings.set('fillsign.library', undefined);
+    other.set('recentLimit', 5);
+    expect(new Settings(() => {}).get('fillsign.library', null)).toBeNull();
   });
 
   it('settings dialog writes the author name and appearance', async () => {

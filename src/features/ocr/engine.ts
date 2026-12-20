@@ -61,6 +61,7 @@ const abs = (u: string) => new URL(u, location.href).href;
 export async function createEngine(langs: string[], signal: AbortSignal, onStatus?: (status: string, progress: number) => void): Promise<OcrEngine> {
   if (signal.aborted) throw new OcrCancelled();
   const mod: any = await import('tesseract.js');
+  if (signal.aborted) throw new OcrCancelled();
   const createWorker = mod.createWorker || mod.default?.createWorker;
   if (typeof createWorker !== 'function') throw new OcrLoadError('The text recognition engine could not be loaded.', 'core');
 

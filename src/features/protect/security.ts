@@ -80,7 +80,7 @@ export function isEncrypted(src: Source | null | undefined): src is Source {
 }
 
 function primary(app: App): Source | null {
-  const id = app.store.primarySourceId;
+  const id = app.store.recoveryBaseId ?? app.store.primarySourceId;
   if (!id || !app.store.isOpen) return null;
   try {
     return app.store.source(id);
@@ -137,6 +137,7 @@ async function inspectShown(app: App): Promise<EncryptionInfo | null> {
 function changed(app: App) {
   st.pending = true;
   app.store.markDirty();
+  app.emit('externalChange', 'security');
   badgeRefresh?.();
 }
 

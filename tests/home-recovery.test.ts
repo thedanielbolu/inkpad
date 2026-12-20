@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BYTES, MAX_SNAPSHOTS, formatSnapshotTime, planEviction, recoveryKey, shouldOffer, trimSavedMap, type SnapshotInfo } from '../src/features/home/recovery-model';
+import { MAX_BYTES, MAX_SNAPSHOTS, documentKey, formatSnapshotTime, planEviction, recoveryKey, shouldOffer, trimSavedMap, type SnapshotInfo } from '../src/features/home/recovery-model';
 
 const MB = 1024 * 1024;
 const snap = (key: string, savedAt: number, blobs: [string, number][], ownSize = 1000): SnapshotInfo => ({ key, savedAt, ownSize, blobs: blobs.map(([hash, size]) => ({ hash, size })) });
 
 describe('home: recovery keys', () => {
+  it('separates identical copies by path on desktop and name on the web', async () => {
+    const key = await documentKey('abc', 'a.pdf', 'first/a.pdf');
+    expect(key).toBe(await documentKey('abc', 'renamed.pdf', 'first/a.pdf'));
+    expect(key).not.toBe(await documentKey('abc', 'a.pdf', 'second/a.pdf'));
+    expect(key).not.toBe(await documentKey('def', 'a.pdf', 'first/a.pdf'));
+    expect(await documentKey('abc', 'a.pdf', null)).not.toBe(await documentKey('abc', 'b.pdf', null));
+  });
+
   it('is the hex SHA-256 of the bytes', async () => {
     const abc = new TextEncoder().encode('abc');
     expect(await recoveryKey(abc)).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');

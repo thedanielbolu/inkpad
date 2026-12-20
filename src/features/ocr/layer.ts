@@ -85,6 +85,7 @@ export function installLayer(app: App) {
     id: 'ocr',
     z: 21,
     interactive: false,
+    selectableText: true,
     render(el, pv) {
       if (!el.classList.contains('ocr-layer')) {
         el.classList.add('ocr-layer');

@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight, Combine, FileText, FolderOpen, Images, Menu,
 import type { App } from '../core/app';
 import { NATIVE_MENU_IDS } from '../core/menu-ids';
 import type { Command, MenuItem, PropSpec, Tool } from '../core/registry';
-import type { Obj } from '../core/types';
+import type { Obj, Page } from '../core/types';
 import { SWATCHES, contextMenu, dialog, dropdown, h, isTyping, matchShortcut, prettyShortcut, svgEl, toast } from '../core/ui';
 import { fmtBytes } from '../core/util';
 import { Viewer } from './viewer';
@@ -137,7 +137,13 @@ export class Shell {
         this.status,
       );
     }
-    if (app.settings.get('ui.rightHidden', false)) this.right.hidden = true;
+    this.right.hidden = app.settings.get('ui.rightHidden', false);
+    if (this.mercury && window.matchMedia) {
+      const narrow = window.matchMedia('(max-width: 1024px)');
+      const resize = () => { this.right.hidden = narrow.matches || app.settings.get('ui.rightHidden', false); };
+      narrow.addEventListener('change', resize);
+      resize();
+    }
   }
 
   /** Build everything once features are installed. */
@@ -177,6 +183,12 @@ export class Shell {
     this.home.replaceChildren(el);
   }
 
+  refreshHome() {
+    if (!this.home.querySelector('.home-recent, .m-section')) return;
+    this.home.replaceChildren();
+    this.renderHome();
+  }
+
   /** Let a view (Organize, thumbnails) report which pages are selected. */
   setPageSelectionProvider(fn: (() => string[]) | null) {
     this.pageSelection = fn;
@@ -186,6 +198,7 @@ export class Shell {
   }
 
   showLeft(id: string | null) {
+    if (id && this.mercury && window.innerWidth <= 1024) this.right.hidden = true;
     this.leftPanel = id;
     this.app.settings.set('ui.leftPanel', id);
     const panel = id ? this.app.registry.panels.find((p) => p.id === id) : null;
@@ -211,13 +224,13 @@ export class Shell {
   }
 
   toggleLeft() {
-    if (this.leftPanel && !this.left.hidden) this.showLeft(null);
+    if (this.leftPanel && !this.left.hidden && this.left.offsetWidth) this.showLeft(null);
     else this.showLeft(this.app.settings.get('ui.lastLeft', this.app.registry.panels.find((p) => p.side === 'left')?.id ?? null));
   }
 
   toggleRight() {
     this.right.hidden = !this.right.hidden;
-    this.app.settings.set('ui.rightHidden', this.right.hidden);
+    if (!this.mercury || window.innerWidth > 1024) this.app.settings.set('ui.rightHidden', this.right.hidden);
     this.app.viewer.layout();
   }
 
@@ -415,6 +428,15 @@ export class Shell {
     }
   }
 
+  private pageSize(p: Page | undefined): string {
+    if (!p) return '';
+    const { w, h } = p.data?.crop || p;
+    const unit = this.app.settings.get<string>('units', 'in');
+    const fmt = (n: number) => unit === 'mm' ? (n * 25.4 / 72).toFixed(1) : unit === 'pt' ? String(Math.round(n)) : (n / 72).toFixed(2);
+    const [width, height] = p.rotate % 180 ? [h, w] : [w, h];
+    return `${fmt(width)} × ${fmt(height)} ${unit}`;
+  }
+
   /** Properties of the selection, or the active tool's settings. */
   renderProps() {
     const app = this.app;
@@ -458,7 +480,7 @@ export class Shell {
     }
     const st = app.store;
     const cur = app.viewer.currentPageId ? st.page(app.viewer.currentPageId) : st.pages[0];
-    const size = cur ? `${(cur.w / 72).toFixed(2)} × ${(cur.h / 72).toFixed(2)} in` : '';
+    const size = this.pageSize(cur);
     const src = st.primarySourceId ? st.sources.get(st.primarySourceId) : null;
     el.replaceChildren(
       h('h2', { class: 'panel-title' }, 'Document'),
@@ -691,13 +713,20 @@ export class Shell {
       this.renderRail();
     });
     st.on('selection', () => this.renderProps());
+    const refreshSize = () => {
+      const id = app.viewer.currentPageId;
+      this.infoEl.textContent = this.pageSize(id ? st.page(id) : st.pages[0]);
+      this.renderProps();
+    };
+    app.on('settings', ({ key }) => { if (key === 'units') refreshSize(); });
     st.on('change', (c) => {
-      if (!c.live) this.renderProps();
+      if (!c.live) refreshSize();
       this.updateDocState();
     });
     st.on('dirty', () => this.updateDocState());
     st.on('history', () => this.updateDocState());
     st.on('doc', () => {
+      if (!st.isOpen) this.refreshHome();
       this.updateDocState();
       this.renderProps();
       if (st.isOpen && app.activeMode === 'organize') app.setMode('view');
@@ -707,8 +736,7 @@ export class Shell {
     app.viewer.on('layout', () => (this.zoomLabel.textContent = `${Math.round(app.viewer.scale * 100)}%`));
     app.viewer.on('page', (id) => {
       this.pageInput.value = String(st.pageIndex(id) + 1);
-      const p = st.page(id);
-      this.infoEl.textContent = p ? `${(p.w / 72).toFixed(2)} × ${(p.h / 72).toFixed(2)} in` : '';
+      refreshSize();
     });
     this.pageInput.addEventListener('change', () => {
       const n = parseInt(this.pageInput.value, 10);
@@ -811,6 +839,8 @@ export class Shell {
       }
     });
     app.platform.onMenuCommand((id) => {
+      // Native accelerators bypass onKey. Keep the modal's document and selection stable.
+      if (document.querySelector('.ui-backdrop')) return;
       if (id.startsWith('open-path:')) {
         void app.platform.readPath(id.slice(10)).then((f) => f && app.openFiles([f]));
         return;

@@ -36,6 +36,12 @@ export async function recoveryKey(bytes: Uint8Array): Promise<string> {
   return fnvKey(bytes);
 }
 
+/** Identical PDFs can be separate documents. The desktop path is authoritative, with a name fallback on the web. */
+export async function documentKey(hash: string, name: string, path: string | null): Promise<string> {
+  const identity = path ? `path:${path}` : `name:${name}`;
+  return `${hash}:${await recoveryKey(new TextEncoder().encode(identity))}`;
+}
+
 /** What eviction needs to know about a stored snapshot. */
 export interface SnapshotInfo {
   key: string;

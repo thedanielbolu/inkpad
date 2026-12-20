@@ -316,14 +316,37 @@ export function buildChanges(ops: Op[], A: Word[], B: Word[]): Change[] {
       i++;
       continue;
     }
-    const a0 = ops[i].a;
-    const b0 = ops[i].b;
+    let a0 = ops[i].a;
+    let b0 = ops[i].b;
     let del = 0;
     let ins = 0;
     while (i < ops.length && ops[i].kind !== 'eq') {
       if (ops[i].kind === 'del') del += ops[i].n;
       else ins += ops[i].n;
       i++;
+    }
+    // Myers can match the repeated heading of a deleted page with the next page's heading.
+    // Move a pure insertion/deletion across identical words only if it aligns whole pages.
+    if (!ins || !del) {
+      const words = del ? A : B;
+      const start = del ? a0 : b0;
+      const end = start + (del || ins);
+      const boundary = (j: number) => words[j - 1]?.page !== words[j]?.page;
+      const previous = out.at(-1);
+      const left = a0 - (previous?.a1 ?? 0);
+      const right = ops[i]?.n ?? 0;
+      let shift = 0;
+      while (shift > -left && !(boundary(start + shift) && boundary(end + shift)) &&
+             words[start + shift - 1].key === words[end + shift - 1].key) shift--;
+      if (!boundary(start + shift) || !boundary(end + shift)) {
+        shift = 0;
+        while (shift < right && !(boundary(start + shift) && boundary(end + shift)) &&
+               words[start + shift].key === words[end + shift].key) shift++;
+      }
+      if (boundary(start + shift) && boundary(end + shift)) {
+        a0 += shift;
+        b0 += shift;
+      }
     }
     const a1 = a0 + del;
     const b1 = b0 + ins;

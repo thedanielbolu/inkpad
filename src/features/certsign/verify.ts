@@ -189,7 +189,14 @@ export function findSignatures(bytes: Uint8Array): RawSignature[] {
       found.set(br.join(' '), { byteRange: br, contents: new Uint8Array(), dict: {}, offset: pos });
       continue;
     }
-    const contents = hexToBytes(latin1(bytes, gapStart + 1, gapEnd - 1));
+    const hex = latin1(bytes, gapStart + 1, gapEnd - 1);
+    // A PDF signature may exclude only its own hexadecimal /Contents string.
+    if (!/\/Contents[\x00\t\n\f\r ]*$/.test(latin1(bytes, gapStart - 256, gapStart)) ||
+        /[^0-9a-fA-F\x00\t\n\f\r ]/.test(hex)) {
+      found.set(br.join(' '), { byteRange: br, contents: new Uint8Array(), dict: {}, offset: pos });
+      continue;
+    }
+    const contents = hexToBytes(hex);
     if (!contents.some((x) => x !== 0)) continue; // empty placeholder, never signed
     // The dictionary around it: from the "obj" before it to the "endobj" after it (skipping /Contents).
     const before = Math.min(pos - BYTE_RANGE.length, gapStart);
@@ -518,14 +525,13 @@ async function validateOne(bytes: Uint8Array, raw: RawSignature, index: number):
   let entry: CertEntry | undefined;
   if (isCtx(sid, 0)) {
     const ski = forge.util.bytesToHex(bytesOf(sid)).toLowerCase();
-    entry = certs.find((x) => x.ski === ski);
+    entry = ski ? certs.find((x) => x.ski === ski) : undefined;
   } else {
     const [iss, ser] = kids(sid);
     const serialHex = forge.util.bytesToHex(bytesOf(ser)).replace(/^(00)+(?=.)/, '');
     const issDer = iss ? forge.asn1.toDer(iss).getBytes() : '';
-    entry = certs.find((x) => x.serialHex === serialHex && x.issuerDer === issDer) || certs.find((x) => x.serialHex === serialHex);
+    entry = certs.find((x) => x.serialHex === serialHex && x.issuerDer === issDer);
   }
-  entry = entry || certs[0];
   if (entry) rep.signer = entry.info;
   const digestAlg = oidName(oidOf(kids(si[2])[0]));
   rep.digestAlgorithm = digestAlg;
@@ -541,9 +547,14 @@ async function validateOne(bytes: Uint8Array, raw: RawSignature, index: number):
     const [t, vals] = kids(attr);
     const oid = oidOf(t);
     const v = kids(vals)[0];
-    if (oid === OID.messageDigest) messageDigest = bytesOf(v);
+    if (oid === OID.messageDigest) {
+      if (messageDigest !== null || kids(vals).length !== 1 || v.type !== Type.OCTETSTRING)
+        return finish('invalid', 'The signed message digest is malformed.');
+      messageDigest = bytesOf(v);
+    }
     else if (oid === OID.signingTime) signerTime = asn1Time(v);
   }
+  if (signedAttrs && messageDigest === null) return finish('invalid', 'The signed attributes have no message digest.');
   if (signerTime) rep.signingTime = signerTime.toISOString();
 
   // --- integrity: hash of the signed bytes

@@ -244,10 +244,13 @@ export async function createDigitalId(input: NewIdInput): Promise<DigitalId> {
 }
 
 /** Import .p12/.pfx bytes (password-checked) and re-wrap them for storage. */
-export function importDigitalId(bytes: Uint8Array, password: string): DigitalId {
+export function importDigitalId(bytes: Uint8Array, password: string, localPassword = password): DigitalId {
+  if (!localPassword || (localPassword !== password && localPassword.length < 6)) {
+    throw new Error('Choose a password of at least 6 characters to protect this digital ID.');
+  }
   const u = unwrapP12(bytes, password);
   const name = describeCert(u.cert).name;
-  const p12 = wrapP12(u.key, [u.cert, ...u.chain], password, name);
+  const p12 = wrapP12(u.key, [u.cert, ...u.chain], localPassword, name);
   return record(u, p12, 'imported');
 }
 

@@ -116,6 +116,7 @@ function controller(n = 0) {
   const views = new Map<string, any>();
   for (const p of pages) views.set(p.id, { id: p.id, page: p, layers: new Map([['forms', document.createElement('div')]]) });
   const app = {
+    emit: vi.fn(),
     store: { pages, sources: new Map(), markDirty: vi.fn(), pageIndex: (id: string) => pages.findIndex((p) => p.id === id) },
     viewer: { views, pageView: (id: string) => views.get(id), pagesEl: document.createElement('div') },
   };

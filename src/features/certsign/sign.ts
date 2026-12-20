@@ -333,12 +333,14 @@ export async function signPdfBytes(bytes: Uint8Array, req: SignRequest): Promise
   const page = doc.getPage(pageIndex);
   const placed = vis ? resolvePlacement(page, vis) : null;
 
+  // The placeholder helper encodes Unicode as a hex string but writes ASCII as a raw PDF literal.
+  const literal = (s: string) => /[^\x00-\x7f]/.test(s) ? s : s.replace(/[\\()]/g, '\\$&');
   pdflibAddPlaceholder({
     pdfPage: page,
-    reason: req.reason?.trim() || '',
-    contactInfo: req.contactInfo?.trim() || '',
-    name: req.name,
-    location: req.location?.trim() || '',
+    reason: literal(req.reason?.trim() || ''),
+    contactInfo: literal(req.contactInfo?.trim() || ''),
+    name: literal(req.name),
+    location: literal(req.location?.trim() || ''),
     signingTime,
     signatureLength: Math.max(8192, req.signatureLength ?? 8192),
     widgetRect: placed?.widgetRect ?? [0, 0, 0, 0],

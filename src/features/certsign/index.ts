@@ -44,6 +44,8 @@ const S = {
   justSigned: null as { name: string; size: number } | null,
   panel: { phase: 'idle', reports: [] } as PanelState,
   panelEl: null as HTMLElement | null,
+  // An ordinary save leaves the source untouched. Revalidate the written revision instead.
+  savedRevision: null as Uint8Array | null,
   docToken: 0,
 };
 
@@ -291,8 +293,9 @@ async function runSigningSave(app: App) {
 
 // ------------------------------------------------------------------ validation
 
-async function onDoc(app: App) {
+async function onDoc(app: App, saved?: Uint8Array) {
   const token = ++S.docToken;
+  S.savedRevision = null;
   if (S.pending && !S.armed) {
     S.pending = null;
     if (app.activeTool === PLACE_TOOL) {
@@ -303,19 +306,23 @@ async function onDoc(app: App) {
   S.panel = { phase: 'idle', reports: [] };
   refreshPanel(app);
   if (!app.store.isOpen || !app.store.primarySourceId) return;
-  const src = app.store.source(app.store.primarySourceId);
+  const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
   const fresh = S.justSigned && S.justSigned.name === src.name && S.justSigned.size === src.bytes.length;
   S.justSigned = null;
-  if (!hasSignatures(src.bytes)) {
+  const bytes = saved ?? src.bytes;
+  if (!hasSignatures(bytes)) {
+    // No signatures to check. Don't retain a second copy of a potentially large document.
+    if (saved) S.savedRevision = new Uint8Array();
     S.panel = { phase: 'done', reports: [] };
     refreshPanel(app);
     return;
   }
+  S.savedRevision = saved ?? null;
   S.panel = { phase: 'checking', reports: [] };
   refreshPanel(app);
   let reports;
   try {
-    reports = await validateSignatures(src.bytes);
+    reports = await validateSignatures(bytes);
   } catch (err) {
     if (token !== S.docToken) return;
     S.panel = { phase: 'done', reports: [], error: 'The signatures in this file could not be read.' };
@@ -342,15 +349,16 @@ async function onDoc(app: App) {
 
 async function validateCommand(app: App) {
   if (!needDoc(app) || !app.store.primarySourceId) return;
-  const src = app.store.source(app.store.primarySourceId);
-  const token = S.docToken;
+  const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
+  const token = ++S.docToken;
   const prog = app.ui.progress('Validating signatures');
   S.panel = { phase: 'checking', reports: [] };
   refreshPanel(app);
   let reports;
   try {
-    reports = await validateSignatures(src.bytes, (d, t) => prog.set(t ? d / t : null, t ? `Signature ${Math.min(d + 1, t)} of ${t}` : undefined));
+    reports = await validateSignatures(S.savedRevision ?? src.bytes, (d, t) => prog.set(t ? d / t : null, t ? `Signature ${Math.min(d + 1, t)} of ${t}` : undefined));
   } catch (err) {
+    if (token !== S.docToken) return;
     S.panel = { phase: 'done', reports: [], error: 'The signatures in this file could not be read.' };
     refreshPanel(app);
     app.reportError('Could not validate the signatures', err);
@@ -363,7 +371,7 @@ async function validateCommand(app: App) {
   refreshPanel(app);
   app.shell?.showRight(PANEL_ID);
   const allValid = reports.length > 0 && reports.every((r) => r.status === 'valid');
-  const asOpened = app.store.dirty && reports.length ? ' This checks the file as it was opened; unsaved changes are not part of it.' : '';
+  const asOpened = app.store.dirty && reports.length ? ' This check excludes unsaved changes.' : '';
   app.ui.toast(`${overallSummary(reports)}${asOpened}`, { kind: !reports.length ? 'info' : allValid ? 'success' : 'warn', ms: 6000 });
 }
 
@@ -466,6 +474,9 @@ const feature: Feature = {
     app.registerExportHook({ id: 'certsign-sign', order: 1000, postProcess: (bytes, opts, a) => postProcess(bytes, opts, a) });
 
     app.store.on('doc', () => void onDoc(app));
+    app.on('saved', ({ bytes }) => {
+      if (!S.armed) void onDoc(app, bytes);
+    });
   },
 };
 

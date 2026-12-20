@@ -221,14 +221,19 @@ export class CompareView {
     this.items = [];
     this.visualMarks.clear();
     this.sel = -1;
+    // The view is a singleton. Detaching the root alone retains both page columns and the list.
+    this.list?.replaceChildren();
     this.root.replaceChildren();
   }
 
   private resetRows() {
     this.layoutGen++;
+    for (const r of this.rendered) this.freeRow(r);
     for (const st of this.rowState) st.ctl?.abort();
     for (const io of this.io) io.disconnect();
     this.io = [];
+    for (const side of SIDES) this.panes?.[side].querySelector('.compare-cells')?.remove();
+    this.cells = { a: [], b: [] };
     this.rows = [];
     this.rowState = [];
     this.visible.clear();
@@ -350,10 +355,12 @@ export class CompareView {
       return { a, b, scale: Math.min(8, (inner / w) * this.zoom) };
     });
     this.rowState = this.rows.map(() => ({ canvas: 'none', layer: null }));
-    this.cells = { a: [], b: [] };
     for (const s of SIDES) {
       const frag = document.createDocumentFragment();
-      const io = new IntersectionObserver((entries) => this.onIntersect(s, entries), { root: this.panes[s], rootMargin: '700px 0px' });
+      const generation = this.layoutGen;
+      const io = new IntersectionObserver((entries) => {
+        if (generation === this.layoutGen) this.onIntersect(s, entries);
+      }, { root: this.panes[s], rootMargin: '700px 0px' });
       this.io.push(io);
       this.rows.forEach((row, r) => {
         const p = row[s];
@@ -369,7 +376,6 @@ export class CompareView {
         io.observe(cell);
       });
       const pane = this.panes[s];
-      pane.querySelector('.compare-cells')?.remove();
       pane.append(h('div', { class: 'compare-cells' }, frag));
     }
   }
@@ -588,6 +594,7 @@ export class CompareView {
 
   private setMode(m: CompareMode) {
     if (m === this.mode || !this.A) return;
+    this.gen++;
     this.mode = m;
     this.sel = -1;
     this.segBtns.text.setAttribute('aria-pressed', String(m === 'text'));
@@ -644,13 +651,16 @@ export class CompareView {
             last = Date.now();
           }
         }
+        if (stop()) return false;
         this.words.set(side, buildWords(pages));
       }
       prog.set(0.85, 'Finding differences');
       await yieldUi();
+      if (stop()) return false;
       const wa = this.words.get(A)!;
       const wb = this.words.get(B)!;
       const ops = await diffKeys(wa.map((w) => w.key), wb.map((w) => w.key), { yieldFn: yieldUi, cancelled: stop });
+      if (stop()) return false;
       const changes = buildChanges(ops, wa, wb);
       this.text = { changes, marks: { a: marksByPage(changes, wa, 'a'), b: marksByPage(changes, wb, 'b') }, hasText: wa.length + wb.length > 0 };
       return true;
@@ -686,7 +696,8 @@ export class CompareView {
         const da = dispSize(pa);
         const db = dispSize(pb);
         const sc = Math.min(1.5, ANALYSIS_PX / Math.max(da.w, da.h, db.w, db.h));
-        if (!(await renderPage(pa, ca, sc)) || !(await renderPage(pb, cb, sc))) break;
+        if (!(await renderPage(pa, ca, sc)) || gen !== this.gen || prog.cancelled ||
+            !(await renderPage(pb, cb, sc)) || gen !== this.gen || prog.cancelled) break;
         const diff = diffPixels(read(ca), read(cb));
         const regions = regionsFromMask(diff).map((q) => ({ x: q.x / sc, y: q.y / sc, w: q.w / sc, h: q.h / sc }));
         pages.push({ regions, only: null, sizeDiffers: Math.abs(da.w - db.w) > 1 || Math.abs(da.h - db.h) > 1 });
@@ -703,6 +714,7 @@ export class CompareView {
 
   private swap() {
     if (!this.A || !this.B) return;
+    this.gen++;
     [this.A, this.B] = [this.B, this.A];
     this.text = null;
     if (this.visual) this.visual.pages = this.visual.pages.map((p) => ({ ...p, only: p.only === 'a' ? 'b' : p.only === 'b' ? 'a' : null }));
@@ -983,7 +995,10 @@ export function textItem(c: Change, A: Side, B: Side): Item {
   const bPage = c.bAnchor ? c.bAnchor.page : -1;
   const pa = aPage >= 0 ? A.pages[aPage] : undefined;
   const pb = bPage >= 0 ? B.pages[bPage] : undefined;
-  const pages = aPage >= 0 && bPage >= 0 && aPage !== bPage ? `Page ${aPage + 1} → ${bPage + 1}` : `Page ${(aPage >= 0 ? aPage : bPage) + 1}`;
+  // A gap's caret can be on the previous page. Only label the side with actual changes.
+  const pages = c.kind === 'changed' && aPage !== bPage
+    ? `Page ${aPage + 1} → ${bPage + 1}`
+    : `Page ${(c.kind === 'inserted' ? bPage : aPage) + 1}`;
   return {
     kind: c.kind,
     title: c.kind === 'inserted' ? c.bText : c.aText,

@@ -16,7 +16,6 @@ import {
   removeId,
   unlockDigitalId,
   type DigitalId,
-  type UnlockedId,
 } from './ids';
 import forge from 'node-forge';
 
@@ -87,12 +86,27 @@ export async function importIdFlow(app: App): Promise<DigitalId | null> {
   for (;;) {
     const pw = await app.ui.promptDialog('Import digital ID', { type: 'password', label: 'Password', ok: 'Import', message });
     if (pw === null) return null;
+    let localPassword = pw;
+    if (!pw) {
+      const local = await app.ui.formDialog({
+        title: 'Protect this digital ID',
+        intro: 'Choose a password for the copy stored on this device. The original file will stay the same.',
+        ok: 'Import',
+        fields: [
+          { key: 'password', label: 'New password', kind: 'password' },
+          { key: 'confirm', label: 'Confirm password', kind: 'password' },
+        ],
+        validate: x => !x.password || x.password.length < 6 ? 'Use at least 6 characters.'
+          : x.password !== x.confirm ? 'The passwords don’t match.' : undefined,
+      });
+      if (!local) return null;
+      localPassword = local.password;
+    }
     const prog = app.ui.progress('Importing digital ID');
     prog.set(null, 'Checking the password…');
     try {
       await pause();
-      const id = importDigitalId(file.bytes, pw);
-      if (pw.length === 0) app.ui.toast('This digital ID has no password. Anyone who can use this computer can sign with it.', { kind: 'warn', ms: 7000 });
+      const id = importDigitalId(file.bytes, pw, localPassword);
       const stored = addId(app.settings, id);
       app.ui.toast(`Imported the digital ID of ${stored.name}`, { kind: 'success' });
       return stored;
@@ -228,7 +242,6 @@ export async function ensureId(app: App): Promise<boolean> {
 export interface SignChoice {
   id: DigitalId;
   password: string;
-  unlocked: UnlockedId;
   reason: string;
   location: string;
   contactInfo: string;
@@ -333,7 +346,6 @@ export async function signOptionsDialog(app: App): Promise<SignChoice | 'manage'
             choice = {
               id,
               password: pw.value,
-              unlocked,
               reason: reason.value.trim(),
               location: location.value.trim(),
               contactInfo: contact.value.trim(),
@@ -356,6 +368,7 @@ export async function signOptionsDialog(app: App): Promise<SignChoice | 'manage'
   invisibleRadio.addEventListener('change', syncLabel);
   syncLabel();
   const r = await d.result;
+  pw.value = '';
   if (r === 'manage') return 'manage';
   if (r !== 'ok' || !choice) return null;
   const c = choice as SignChoice;

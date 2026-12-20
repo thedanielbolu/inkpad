@@ -89,6 +89,7 @@ export function cropTool(app: App): Tool {
     cursor: 'crosshair',
     hint: 'Drag across a page to crop it. Press Esc to cancel. Use Crop pages… for exact margins.',
     deactivate() {
+      cancelled = true;
       clear(draft.pageId);
     },
     keyDown(ev) {
@@ -122,7 +123,9 @@ export function cropTool(app: App): Tool {
             app.ui.toast('Page cropped.', {
               kind: 'success',
               ms: 6000,
-              action: { label: 'Apply to all pages', run: () => setCrops(app, cropsFromMargins(app.store.pages, m), 'Crop pages') },
+              action: { label: 'Apply to all pages', run: () => {
+                if (app.store.page(page.id)) setCrops(app, cropsFromMargins(app.store.pages, m), 'Crop pages');
+              } },
             });
         },
       );
@@ -239,8 +242,12 @@ export async function openCropDialog(app: App) {
   preview.destroy();
   detectToken++;
   if (r === 'remove') {
-    const list = targets() || app.store.pages;
-    return removeCrop(app, list.some(hasCrop) ? list : app.store.pages);
+    const list = targets();
+    if (!list?.some(hasCrop)) {
+      app.ui.toast('No cropped pages in this selection.', { kind: 'info' });
+      return;
+    }
+    return removeCrop(app, list);
   }
   if (r !== 'ok') return;
   const list = targets();
@@ -273,6 +280,7 @@ async function autoCrop(app: App, list: Page[], known: Map<string, Rect | null>)
   } finally {
     prog.close();
   }
+  if (prog.cancelled) return;
   if (!crops.size) {
     app.ui.toast(list.length === 1 ? 'This page looks blank, so it was not cropped.' : 'These pages look blank, so they were not cropped.', { kind: 'info' });
     return;
