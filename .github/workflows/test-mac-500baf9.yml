@@ -1,0 +1,213 @@
+name: Verify InkPad 0.4.0 Mac installers at 500baf9
+on:
+  push:
+    branches: [feature/round-three]
+    paths: [.github/workflows/test-mac-500baf9.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 500baf993c3bb58a2f77bd89955191246dd32801
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build the locked revision without publishing
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          git log -1 --oneline
+          test "$(git rev-parse HEAD)" = 500baf993c3bb58a2f77bd89955191246dd32801
+          test -z "$(git status --porcelain)"
+          npm ci
+          npm run dist:mac -- --publish never
+          git diff --exit-code HEAD
+      - name: Match both packaged apps to the build and create the test document
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { PDFDocument, rgb } from 'pdf-lib'
+          import { extractFile } from '@electron/asar'
+          import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
+          import assert from 'node:assert/strict'
+          function checkTree(asar, dir) {
+            for (const name of readdirSync(dir)) {
+              const path = dir + '/' + name
+              if (statSync(path).isDirectory()) checkTree(asar, path)
+              else assert.ok(readFileSync(path).equals(extractFile(asar, path)), path)
+            }
+          }
+          for (const dir of ['mac', 'mac-arm64']) {
+            const file = 'release/' + dir + '/InkPad.app/Contents/Resources/app.asar'
+            checkTree(file, 'dist')
+            checkTree(file, 'electron')
+            assert.equal(JSON.parse(extractFile(file, 'package.json')).version, '0.4.0')
+          }
+          const doc = await PDFDocument.create()
+          for (let i = 1; i <= 3; i++) {
+            const page = doc.addPage([612, 792])
+            page.drawText('InkPad test ' + i, { x: 40, y: 700, size: 30 })
+            page.drawRectangle({ x: 50, y: 400, width: 200, height: 100, color: rgb(0.15, 0.2, 0.65) })
+          }
+          writeFileSync('release/fixture.pdf', await doc.save())
+          NODE
+          cd release
+          test "$(ls -1 InkPad*.dmg InkPad*.zip | wc -l | tr -d ' ')" = 4
+          for file in InkPad*.dmg InkPad*.zip; do test -s "$file.blockmap"; done
+          test -s latest-mac.yml
+          shasum -a 256 InkPad*.dmg InkPad*.zip | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: inkpad-500baf9
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            release/InkPad*.dmg
+            release/InkPad*.zip
+            release/InkPad*.blockmap
+            release/SHA256SUMS
+            release/latest-mac.yml
+            release/fixture.pdf
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            cpu: arm64
+            suffix: "-arm64"
+          - os: macos-15-intel
+            cpu: x86_64
+            suffix: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: inkpad-500baf9
+      - name: Mount the DMG, install the app and compare the ZIP
+        run: |
+          set -euo pipefail
+          sw_vers
+          cpu=$(uname -m)
+          echo "Testing native $cpu"
+          test "$cpu" = "${{ matrix.cpu }}"
+          shasum -a 256 -c SHA256SUMS
+          name="InkPad-0.4.0${{ matrix.suffix }}"
+          hdiutil verify "$name.dmg"
+          mkdir image installed unzipped
+          hdiutil attach -readonly -noautoopen -nobrowse -mountpoint "$PWD/image" "$name.dmg"
+          trap 'hdiutil detach "$PWD/image"' EXIT
+          test "$(readlink image/Applications)" = /Applications
+          ditto image/InkPad.app installed/InkPad.app
+          hdiutil detach "$PWD/image"
+          trap - EXIT
+          unzip -tq "$name-mac.zip"
+          ditto -xk "$name-mac.zip" unzipped
+          for file in Info.plist Resources/app.asar MacOS/InkPad "Frameworks/Electron Framework.framework/Electron Framework"; do
+            cmp "installed/InkPad.app/Contents/$file" "unzipped/InkPad.app/Contents/$file"
+          done
+          cd installed/InkPad.app/Contents
+          test "$(lipo -archs MacOS/InkPad)" = "$cpu"
+          test "$(lipo -archs 'Frameworks/Electron Framework.framework/Electron Framework')" = "$cpu"
+          python3 - <<'PY'
+          import pathlib, plistlib
+          info = plistlib.loads(pathlib.Path('Info.plist').read_bytes())
+          assert info['CFBundleShortVersionString'] == info['CFBundleVersion'] == '0.4.0'
+          assert info['CFBundleIdentifier'] == 'com.nidelabs.inkpad'
+          assert info['CFBundleExecutable'] == 'InkPad'
+          assert (pathlib.Path('Resources') / info['CFBundleIconFile']).is_file()
+          assert any('pdf' in x.get('CFBundleTypeExtensions', []) and x['CFBundleTypeRole'] == 'Editor' for x in info['CFBundleDocumentTypes'])
+          PY
+          shasum -a 256 Resources/app.asar
+      - name: Launch, save, reopen, verify painted pixels and searchable text
+        env:
+          INKPAD_SMOKE: "1"
+        run: |
+          set -euo pipefail
+          exe=installed/InkPad.app/Contents/MacOS/InkPad
+          "$exe" | tee home.log
+          grep -F 'SMOKE OK' home.log
+          cp fixture.pdf edited.pdf
+          cat > roundtrip.js <<'JS'
+          (async () => {
+            const app = window.inkpad
+            const check = (ok, message) => { if (!ok) throw Error(message) }
+            const page = i => app.store.pages[i]
+            const docPath = app.store.filePath
+            check(docPath && app.platform.kind === 'desktop', 'desktop document')
+            async function painted() {
+              const until = Date.now() + 15000
+              while (Date.now() < until) {
+                const v = app.viewer.pageView(page(0).id)
+                if (v?.renderedScale > 0 && v.canvas.isConnected && v.canvas.width > 0) {
+                  const c = v.canvas
+                  const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+                  let ink = 0
+                  for (let i = 0; i < pixels.length; i += 64) {
+                    if (pixels[i] < 130 && pixels[i+2] > 135 && pixels[i+3] > 240) ink++
+                  }
+                  check(ink > 50, 'missing blue rectangle')
+                  return
+                }
+                await new Promise(resolve => setTimeout(resolve, 40))
+              }
+              throw Error('blank page after reopen')
+            }
+            const text = async i => (await app.getTextItems(page(i).id)).map(t => t.str).join('')
+            const labels = ['東京', 'Привет', 'Łódź']
+            async function verify() {
+              check(app.store.pages.length === 3, 'page count')
+              await painted()
+              const t = await text(0)
+              check(t.includes('InkPad test 1') && !t.includes('REF-'), 'page one content or range')
+              for (const label of labels) check(t.includes(label), 'missing OCR text ' + label)
+              check((await text(1)).includes('REF-007'), 'Bates page 2')
+              check((await text(2)).includes('REF-008'), 'Bates page 3')
+            }
+            async function reopen() {
+              const saved = await app.platform.readPath(docPath)
+              check(saved && await app.openDocument(saved), 'read saved PDF')
+            }
+            async function save() {
+              check(await app.save() && !app.store.dirty, 'saving in place')
+            }
+            await painted()
+            app.store.transact('Synthetic OCR words', state => {
+              const words = labels.map((t, i) => ({ t, x: 40, y: 450 + 24*i, w: 70, h: 14, c: 99, e: 1 }))
+              state.pages[0].data = { ocr: { lang: 'jpn+rus+pol', at: Date.now(), rot: 0, words } }
+            }, { pages: [page(0).id] })
+            app.store.setExtra('pagetools.bates', { prefix: 'REF-', start: 7, digits: 3, pages: { which: 'range', range: '2 - 3' } })
+            await save()
+            for (let i = 0; i < 15; i++) {
+              if (i >= 10) {
+                app.store.rotatePages([page(2).id], 90)
+                await save()
+              }
+              await reopen()
+              await verify()
+              if (i >= 10) check((page(2).w > page(2).h) === (i % 2 === 0), 'rotation was lost')
+            }
+            check(!window.__inkpadErrors?.length, 'uncaught renderer error')
+            return true
+          })()
+          JS
+          INKPAD_SHOT="$PWD/roundtrip.png" INKPAD_SHOT_JS="$(cat roundtrip.js)" INKPAD_SHOT_WAIT=250 "$exe" "$PWD/edited.pdf" | tee test.log
+          test -s roundtrip.png
+          grep -F 'SMOKE OK' test.log
+          echo '10 rapid reopens and 5 rotation/save/reopen cycles passed'
+          INKPAD_THEME=dark unzipped/InkPad.app/Contents/MacOS/InkPad "$PWD/edited.pdf" | tee zip.log
+          for log in test.log zip.log; do
+            grep -F 'SMOKE OK' "$log" | grep -F '"pages":3' | grep -F '"firstPainted":true' | grep -F '"errors":[]'
+          done
+          if grep -F '[renderer error]' home.log test.log zip.log; then exit 1; fi
