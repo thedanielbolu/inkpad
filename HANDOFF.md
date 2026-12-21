@@ -11,13 +11,15 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-20 by Astra.
+Last updated 2026-12-21 by Astra.
 
 - [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
   `feature/round-three` is at v0.4.0. Typecheck, all 374 tests and the build pass.
 - The Mac DMGs and ZIPs in `release/` were built from `500baf9`. Apple silicon and Intel
   [passed native installer tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132).
   `main` stays at v0.3.0. No tag or GitHub release was published.
+- Mac distribution is blocked. No usable Developer ID Application identity was available.
+  The archives are unchanged. Nothing was submitted to Apple.
 
 ## Working on now
 
@@ -25,17 +27,20 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | Mac signing, notarization and Gatekeeper checks for `500baf9`, `HANDOFF.md` | 2026-12-21 |
 
 ## Next up
 
 1. Review PR #4. Leave the merge decision to the owner.
-2. Before distribution, decide on Developer ID signing and notarization, then test a downloaded
-   copy on a clean Mac. Rebuild and retest if the app changes.
+2. Set up a Developer ID Application certificate with its private key and a `notarytool`
+   Keychain profile on the signing Mac. Keep credentials out of Git.
+3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+   staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
+   Test a fresh quarantined download on clean Macs.
 
 ## Not tested
 
-- A quarantined download on another Mac, a real printer, Windows and Linux.
+- A signed and notarized build, a browser download and Finder launch on a clean Mac, a real
+  printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
@@ -54,7 +59,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   breaks any signature already in it.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
-- The Mac builds lack Developer ID signing and Apple notarization. Gatekeeper may block them.
+- The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
+  disables identity discovery. The current apps fail Gatekeeper distribution checks.
 
 ## Decisions to keep
 
@@ -69,6 +75,19 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-21 · Astra · `feature/round-three` · Signing and quarantine checks
+
+- `security find-identity` found no Developer ID Application identity. No signing credentials
+  were configured in InkPad’s GitHub Actions settings. `notarytool` and `stapler` are installed.
+- Downloaded the `500baf9` artifacts from Actions and verified all four SHA-256 hashes. On
+  macOS 27.0.1, applied web quarantine to temporary copies and their apps. Mounted both DMGs
+  read-only, copied the apps with `ditto`, ejected the images and extracted both ZIPs.
+- `spctl` rejected both DMGs. `codesign` found only an ad hoc signature on Apple silicon and
+  no signature on Intel. All four app copies failed `syspolicy_check distribution`. No stapled
+  ticket validated. No launch override, signing or Apple submission.
+- After a disk-space retry, `npm ci`, `npm run typecheck`, `npm test` (374/374), `npm run build`
+  and `git diff --check` passed. Only this note changed. Signing and a clean-Mac test remain.
 
 ### 2026-12-20 · Astra · `feature/round-three` · Mac installers from `500baf9`
 
