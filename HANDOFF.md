@@ -14,12 +14,14 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 Last updated 2026-12-21 by Astra.
 
 - [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
-  `feature/round-three` is at v0.4.0. Typecheck, all 374 tests and the build pass.
-- The Mac DMGs and ZIPs in `release/` were built from `500baf9`. Apple silicon and Intel
-  [passed native installer tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132).
-  `main` stays at v0.3.0. No tag or GitHub release was published.
-- Mac distribution is blocked. No usable Developer ID Application identity was available.
-  The archives are unchanged. Nothing was submitted to Apple.
+  `feature/round-three` is at v0.4.0. Typecheck, all 376 tests and the build pass.
+  `main` stays at v0.3.0.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
+  Both Mac downloads are linked from the start screen and this branch's README.
+- [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
+  GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
+  at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
+  or Apple notarization. Both failed Gatekeeper checks under quarantine.
 
 ## Working on now
 
@@ -27,7 +29,6 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Astra | `feature/round-three` | GitHub Pages and DMG downloads, `src/ui/shell.ts`, `src/styles/app.css`, tests, `README.md`, `HANDOFF.md` | 2026-12-21 |
 
 ## Next up
 
@@ -36,12 +37,13 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
    Keychain profile on the signing Mac. Keep credentials out of Git.
 3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
-   Test a fresh quarantined download on clean Macs.
+   Test fresh quarantined downloads on clean Macs before publishing a new signed release.
+4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
 
 ## Not tested
 
-- A signed and notarized build, a browser download and Finder launch on a clean Mac, a real
-  printer, Windows and Linux.
+- A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
+  physical phone testing, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
@@ -71,11 +73,27 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - Files stay on the user's device. The one network request is the OCR language download.
-- GitHub Pages is off on purpose. Turning it on publishes a public website.
+- GitHub Pages is public at the owner’s request. Deploy manually with `pages.yml`. Only
+  `main` may deploy by default. It is behind the live site until PR #4 merges.
 
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads
+
+- Published the two tested `500baf9` DMGs and `SHA256SUMS`. The `mac-0.4.0` tag avoids the
+  `v*` workflow that builds other platforms. No installer rebuild, signing or notarization.
+- Linked both chips in the README and start screen. Fixed hidden controls and sidebars covering
+  the page on phones. Ran `npm ci` offline, `npm run typecheck`, `npm test` (376/376),
+  `npm run build` and `git diff --check`. Added [two tests](tests/web-downloads.test.ts).
+- [Deployed Pages](https://github.com/thedanielbolu/inkpad/actions/runs/50856519728) from
+  `feature/round-three`, set the repository homepage and restored the main-only deployment rule.
+  Checked four viewport widths in Chrome and read a test PDF on desktop and phone layouts.
+- Signed-out Chrome started both downloads with the right filenames. Stopped local transfers.
+  A [separate check](https://github.com/thedanielbolu/inkpad/actions/runs/50857289980) fetched
+  both complete public DMGs with `curl` and verified all SHA-256 hashes. Removed the temporary
+  workflow. Signing and clean-Mac launch tests remain. No merge.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Signing and quarantine checks
 
