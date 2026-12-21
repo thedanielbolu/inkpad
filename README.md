@@ -6,6 +6,8 @@
 
 <p align="center">A PDF editor for Mac and the web. Read, annotate, fill, sign and organize documents on your device.</p>
 
+<p align="center"><a href="https://thedanielbolu.github.io/inkpad/"><strong>Open the web editor</strong></a> · <a href="#install-on-mac">Download for Mac</a></p>
+
 ## What's new in 0.4.0
 
 InkPad is in early development. This version adds five groups of tools to the Mac app and the web editor.
@@ -20,21 +22,16 @@ InkPad is in early development. This version adds five groups of tools to the Ma
 
 ## Install on Mac
 
-InkPad targets macOS 13 or later. To build this version from a checkout, install Node.js 22 and npm, then run these commands from the project root.
+InkPad 0.4.0 targets macOS 13 or later. Check **Apple menu → About This Mac** to identify your chip or processor.
 
-```sh
-npm ci
-npm run dist:mac -- --publish never
-```
-
-Open the disk image for your Mac in the `release/` folder. Drag **InkPad** to **Applications**, eject the image, then open InkPad from Applications.
+**These development builds are unsigned and lack Apple notarization.** Gatekeeper rejected the quarantined downloads in testing. You can [use InkPad in your browser](https://thedanielbolu.github.io/inkpad/) without installing anything.
 
 | Mac | Disk image |
 | --- | --- |
-| Apple silicon | `InkPad-0.4.0-arm64.dmg` |
-| Intel | `InkPad-0.4.0.dmg` |
+| Apple silicon (M-series) | [InkPad-0.4.0-arm64.dmg](https://github.com/thedanielbolu/inkpad/releases/download/mac-0.4.0/InkPad-0.4.0-arm64.dmg) |
+| Intel | [InkPad-0.4.0.dmg](https://github.com/thedanielbolu/inkpad/releases/download/mac-0.4.0/InkPad-0.4.0.dmg) |
 
-These development builds have no Apple Developer ID signature or notarization. macOS may block them when downloaded. Packaged releases will appear on [GitHub Releases](https://github.com/thedanielbolu/inkpad/releases) when published.
+See the [release notes and checksums](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0). Open the disk image, drag **InkPad** to **Applications** and eject the image.
 
 ## Work with a PDF
 
@@ -57,7 +54,7 @@ With recovery enabled, InkPad stores a local draft every 20 seconds while you ed
 
 ## Run from source
 
-From a checkout with dependencies installed using `npm ci`, choose one command.
+Install Node.js 22 and npm, then run `npm ci` from the project root. Choose a command below.
 
 | Command | Result |
 | --- | --- |
@@ -65,6 +62,7 @@ From a checkout with dependencies installed using `npm ci`, choose one command.
 | `npm run dev:desktop` | Start Electron and Vite with live updates. |
 | `npm run desktop` | Build and launch the desktop app. |
 | `npm run build` | Build the static web app in `dist/`. |
+| `npm run dist:mac -- --publish never` | Build both Mac disk images and ZIPs in `release/`. |
 
 The Mac app uses the Mercury interface with light and dark appearances. Add `?ui=mercury` to the development URL to preview it in a browser. Windows and Linux packaging scripts are available. Those builds have not been tested for 0.4.0.
 
