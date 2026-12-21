@@ -27,6 +27,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Astra | `feature/round-three` | GitHub Pages and DMG downloads, `src/ui/shell.ts`, `src/styles/app.css`, tests, `README.md`, `HANDOFF.md` | 2026-12-21 |
 
 ## Next up
 
