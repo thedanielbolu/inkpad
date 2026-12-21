@@ -1,35 +1,20 @@
-name: Attach verified Mac installers to the 0.4.0 draft
+name: Verify public Mac downloads
 on:
   push:
     branches: [feature/round-three]
     paths: [.github/workflows/attach-mac-040.yml]
-permissions:
-  actions: read
-  contents: write
+permissions: {}
 jobs:
-  transfer:
-    if: github.repository == 'thedanielbolu/inkpad'
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
-      - name: Verify the native test artifact and attach the two DMGs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: thedanielbolu/inkpad
+      - name: Download both public disk images and compare with the native 500baf9 checksums
         run: |
           set -euo pipefail
-          gh api "repos/$GH_REPO/actions/artifacts/17392701542/zip" > native.zip
-          echo 'b13150bceb444d0a615f7173d89f455c616838d6a07200c1ac3e9964004a52e4  native.zip' | sha256sum -c -
-          unzip -q native.zip InkPad-0.4.0-arm64.dmg InkPad-0.4.0.dmg
-          echo '34d1c22f1baf2a05cfb0015539f84cabab822372b886383d04bbfa586527ddf6  InkPad-0.4.0-arm64.dmg' | sha256sum -c -
-          echo '22da64a0a7b3d89b772e528ebfa6e429217a703c65a2da0d017b43349bd07a80  InkPad-0.4.0.dmg' | sha256sum -c -
-          for file in InkPad-0.4.0-arm64.dmg InkPad-0.4.0.dmg; do
-            gh api "repos/$GH_REPO/releases/491556310" > draft.json
-            jq -e '.draft and .tag_name == "mac-0.4.0" and .target_commitish == "500baf993c3bb58a2f77bd89955191246dd32801"' draft.json
-            if ! jq -e --arg name "$file" 'any(.assets[]; .name == $name)' draft.json; then
-              gh release upload mac-0.4.0 "$file"
-            fi
-            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            gh api "repos/$GH_REPO/releases/491556310" | jq -e --arg name "$file" --arg digest "$digest" \
-              'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)'
+          base=https://github.com/thedanielbolu/inkpad/releases/download/mac-0.4.0
+          for file in SHA256SUMS InkPad-0.4.0-arm64.dmg InkPad-0.4.0.dmg; do
+            curl -q --proto '=https' -fsSL --retry 2 -o "$file" "$base/$file"
           done
+          echo 'c68dc4e35b521a74c2d5b57484bb55127a3e17868dc80f5652ae0b1fb03c2b2a  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS
