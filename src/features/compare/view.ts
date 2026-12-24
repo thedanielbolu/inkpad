@@ -306,19 +306,44 @@ export class CompareView {
       const el = h('div', { class: 'compare-pane', tabindex: '0', role: 'region', 'aria-label': `Pages of ${side.name}` }, name);
       for (const ev of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'focus']) el.addEventListener(ev, () => (this.driver = s), { passive: true });
       el.addEventListener('scroll', () => this.onScroll(s), { passive: true });
-      // Pinch (trackpad) or Ctrl/⌘ + wheel zooms both columns.
+      // Pinch (trackpad or two fingers) or Ctrl/⌘ + wheel zooms both columns.
+      const zoomSoon = (by: number) => {
+        this.wheelZoom *= by;
+        clearTimeout(this.wheelTimer);
+        this.wheelTimer = setTimeout(() => {
+          const f = this.wheelZoom;
+          this.wheelZoom = 1;
+          this.setZoom(this.zoom * f);
+        }, 140);
+      };
       el.addEventListener(
         'wheel',
         (e) => {
           if (!e.ctrlKey && !e.metaKey) return;
           e.preventDefault();
-          this.wheelZoom *= Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.01);
-          clearTimeout(this.wheelTimer);
-          this.wheelTimer = setTimeout(() => {
-            const f = this.wheelZoom;
-            this.wheelZoom = 1;
-            this.setZoom(this.zoom * f);
-          }, 140);
+          zoomSoon(Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.01));
+        },
+        { passive: false },
+      );
+      let apart = 0; // distance between the two fingers, 0 when not pinching
+      const span = ({ touches: [a, b] }: TouchEvent) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      el.addEventListener(
+        'touchstart',
+        (e) => {
+          // Not cancelable means the browser is already scrolling with the first finger.
+          apart = e.touches.length === 2 && e.cancelable ? span(e) : 0;
+          if (apart) e.preventDefault();
+        },
+        { passive: false },
+      );
+      el.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!apart || e.touches.length !== 2) return;
+          e.preventDefault();
+          const now = Math.max(1, span(e));
+          zoomSoon(now / apart);
+          apart = now;
         },
         { passive: false },
       );
