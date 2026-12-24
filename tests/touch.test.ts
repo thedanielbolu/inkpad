@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { touchText } from '../src/core/ui';
+import { TouchInput, isDirect } from '../src/ui/touch';
+
+describe('touchText', () => {
+  it('leaves text alone when a mouse is in use', () => {
+    expect(touchText('Click a field to fill it in.', false)).toBe('Click a field to fill it in.');
+  });
+  it('says tap and leaves out keys', () => {
+    expect(touchText('Click a field to fill it in.', true)).toBe('Tap a field to fill it in.');
+    expect(touchText('Drag a box, or click to place it. Press Return to place it on this page, Esc to cancel.', true)).toBe('Drag a box, or tap to place it.');
+    expect(touchText('Click where you want to type. Esc or click elsewhere to finish; double-click text to edit it.', true)).toBe('Tap where you want to type. Tap elsewhere to finish; double-tap text to edit it.');
+    expect(touchText('Drag over the area that should be clickable.', true)).toBe('Drag over the area that should be clickable.');
+  });
+  it('never returns nothing', () => {
+    expect(touchText('Press Enter to continue.', true)).toBe('Press Enter to continue.');
+  });
+});
+
+describe('TouchInput', () => {
+  let tool: any;
+  let viewer: any;
+  let touch: TouchInput;
+  let selection: string[];
+  let onTool: () => void;
+  let el: HTMLElement;
+  const at = (hit: any = null, handle: string | null = null): any => ({ pv: {}, x: 1, y: 1, hit, handle, objEl: null });
+  const pointer = (type: string, x: number, y: number, o: any = {}): any => {
+    const e: any = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    Object.defineProperties(e, { pointerId: { value: o.id ?? 1 }, pointerType: { value: o.kind ?? 'touch' }, timeStamp: { value: o.t ?? 0 } });
+    return e;
+  };
+  const fingers = (type: string, points: [number, number][]) => {
+    const e: any = new Event(type, { bubbles: true, cancelable: true });
+    e.touches = points.map(([clientX, clientY]) => ({ clientX, clientY, target: el }));
+    el.dispatchEvent(e);
+    return e;
+  };
+
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    el = document.createElement('div');
+    const pagesEl = document.createElement('div');
+    el.append(pagesEl);
+    document.body.append(el);
+    el.scrollBy = vi.fn() as any;
+    tool = { id: 'draw-pen', freehand: true, pointerDown: () => true };
+    selection = [];
+    viewer = { el, pagesEl, scale: 1, zoomMode: 'fit-width', isDragging: false, press: vi.fn(), replayDrag: vi.fn(), emit: vi.fn(), zoomAt: vi.fn(), setZoom: vi.fn(), commitEdits: vi.fn(), isTextTarget: () => false, isTextNode: () => false };
+    onTool = () => {};
+    touch = new TouchInput({ on: (_: string, fn: () => void) => (onTool = fn), tool: () => tool, store: { get selection() { return selection; }, clearSelection: vi.fn() } } as any, viewer);
+  });
+  afterEach(() => document.body.replaceChildren());
+
+  it('leaves the mouse, and a drawing tablet without a touch screen, to the viewer', () => {
+    expect(touch.pointerDown(pointer('pointerdown', 0, 0, { kind: 'mouse' }), at())).toBe(false);
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+    expect(isDirect({ pointerType: 'pen' })).toBe(false);
+  });
+
+  it('waits for a second finger, then replays what it held back', () => {
+    const down = pointer('pointerdown', 10, 10);
+    touch.pointerDown(down, at());
+    const early = pointer('pointermove', 20, 10, { t: 20 });
+    document.dispatchEvent(early);
+    expect(viewer.press).not.toHaveBeenCalled();
+    document.dispatchEvent(pointer('pointermove', 26, 10, { t: 90 }));
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+    expect(viewer.press.mock.calls[0][0]).toBe(down);
+    expect(viewer.press.mock.calls[0][2]).toBe(true); // a drag, so never the second half of a double tap
+    expect(viewer.replayDrag.mock.calls.map((c: any[]) => c[0])).toEqual([early]);
+  });
+
+  it('turns a second finger into a pinch without using the tool', () => {
+    touch.pointerDown(pointer('pointerdown', 100, 100), at());
+    expect(fingers('touchstart', [[100, 100], [200, 100]]).defaultPrevented).toBe(true);
+    fingers('touchmove', [[50, 100], [250, 100]]);
+    expect(viewer.pagesEl.style.transform).toContain('scale(2)');
+    fingers('touchend', [[50, 100]]);
+    document.dispatchEvent(pointer('pointerup', 50, 100));
+    expect(viewer.press).not.toHaveBeenCalled();
+    expect(viewer.zoomAt).toHaveBeenCalledWith(2, 150, 100, 150, 100);
+    expect(viewer.pagesEl.style.transform).toBe('');
+  });
+
+  it('keeps the zoom on a two-finger scroll', () => {
+    fingers('touchstart', [[100, 300], [200, 300]]);
+    fingers('touchmove', [[100, 200], [201, 200]]);
+    fingers('touchend', []);
+    expect(viewer.zoomAt).not.toHaveBeenCalled();
+    expect(el.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 100 }));
+  });
+
+  it('scrolls over an unselected item but moves a selected one', () => {
+    tool = { id: 'select' };
+    const hit = { id: 'a' };
+    touch.pointerDown(pointer('pointerdown', 10, 10), at(hit));
+    document.dispatchEvent(pointer('pointermove', 10, 60, { t: 100 }));
+    document.dispatchEvent(pointer('pointerup', 10, 60, { t: 120 }));
+    expect(viewer.press).not.toHaveBeenCalled();
+    selection = ['a'];
+    touch.pointerDown(pointer('pointerdown', 10, 10), at(hit));
+    document.dispatchEvent(pointer('pointermove', 10, 60, { t: 100 }));
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops fingers from drawing once a stylus has', () => {
+    touch.pointerDown(pointer('pointerdown', 10, 10, { kind: 'pen' }), at());
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(pointer('pointerup', 10, 10, { kind: 'pen' }));
+    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 2 }), at());
+    document.dispatchEvent(pointer('pointermove', 50, 120, { id: 2, t: 100 }));
+    document.dispatchEvent(pointer('pointerup', 50, 120, { id: 2 }));
+    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 3 }), at());
+    document.dispatchEvent(pointer('pointerup', 50, 50, { id: 3 }));
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+    // Picking a tool again gives the finger its turn back.
+    onTool();
+    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 4 }), at());
+    document.dispatchEvent(pointer('pointermove', 50, 120, { id: 4, t: 100 }));
+    expect(viewer.press).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a press that the browser takes over for scrolling', () => {
+    tool = { id: 'select' };
+    touch.pointerDown(pointer('pointerdown', 10, 10), at({ id: 'a' }));
+    document.dispatchEvent(pointer('pointercancel', 10, 14));
+    document.dispatchEvent(pointer('pointerup', 10, 14));
+    expect(viewer.press).not.toHaveBeenCalled();
+  });
+});

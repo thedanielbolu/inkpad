@@ -1,0 +1,443 @@
+/**
+ * Touch and stylus support for iPad and other touch screens.
+ *
+ *  - `initTouch()` marks the document with `data-touch` (bigger targets, see styles/touch.css) and turns a
+ *    long press into a `contextmenu` event, which Safari on iPad never sends.
+ *  - `TouchInput` sits in front of the viewer's own press handling. One finger scrolls or uses the active
+ *    tool, two fingers scroll and zoom, and a stylus draws at once.
+ *  - `SelectionBar` puts Edit, Duplicate and Delete next to the selection, since there may be no keyboard.
+ *
+ * Mouse and trackpad input never passes through here.
+ */
+import { Copy, Ellipsis, Pencil, SlidersHorizontal, Trash2 } from 'lucide-static';
+import type { App } from '../core/app';
+import { h, toast } from '../core/ui';
+import { clamp } from '../core/util';
+import type { PageView, PressTarget, Viewer } from './viewer';
+
+/** Finger travel, in CSS px, before a press counts as a drag. */
+export const SLOP = 8;
+/** A second finger landing this soon after the first is a pinch, so tools wait this long before starting. */
+const PINCH_WAIT_MS = 60;
+/** Moving this far starts the tool at once, whatever the time. */
+const SURE_MOVE = 24;
+const LONG_PRESS_MS = 500;
+const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_PX = 30;
+
+/** A finger, or a stylus on a touch screen. (A drawing tablet on a Mac reports 'pen' too, but acts as a mouse.) */
+export function isDirect(e: { pointerType: string }): boolean {
+  return e.pointerType === 'touch' || (e.pointerType === 'pen' && navigator.maxTouchPoints > 0);
+}
+
+export const touchActive = () => document.documentElement.hasAttribute('data-touch');
+
+// ------------------------------------------------------------------ document-wide setup
+
+export function initTouch() {
+  const root = document.documentElement;
+  const mark = () => root.setAttribute('data-touch', '');
+  if (window.matchMedia?.('(pointer: coarse)').matches) mark();
+  // Laptops with a touch screen switch over at the first touch.
+  document.addEventListener('pointerdown', (e) => isDirect(e) && mark(), true);
+
+  // Safari on iOS zooms the whole page when a field with small text gets focus. This stops that;
+  // people can still pinch to zoom. Other browsers would honour it for pinching, so leave them alone.
+  if (/iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
+    if (meta && !/maximum-scale/.test(meta.content)) meta.content += ', maximum-scale=1';
+  }
+  installLongPress();
+}
+
+/** Fire `contextmenu` after a still press. Browsers that send their own keep theirs. */
+function installLongPress() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let at: { id: number; x: number; y: number } | null = null;
+  let firedAt = -Infinity;
+  let swallowTap = false;
+  const stop = () => {
+    clearTimeout(timer);
+    at = null;
+  };
+  document.addEventListener('pointerdown', (e) => {
+    stop();
+    swallowTap = false;
+    if (!isDirect(e) || !e.isPrimary) return;
+    const target = e.target as HTMLElement;
+    if (target.isContentEditable || target.closest?.('input,textarea,select,[data-no-longpress]')) return;
+    at = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => {
+      if (!at) return;
+      const { x, y } = at;
+      stop();
+      firedAt = performance.now();
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 });
+      // Only a handler that opened something calls preventDefault. Then lifting the finger is not a tap.
+      swallowTap = !target.dispatchEvent(ev);
+    }, LONG_PRESS_MS);
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (at && e.pointerId === at.id && Math.hypot(e.clientX - at.x, e.clientY - at.y) > SLOP) stop();
+  }, true);
+  document.addEventListener('pointerup', stop, true);
+  document.addEventListener('pointercancel', stop, true);
+  document.addEventListener('touchstart', (e) => e.touches.length > 1 && stop(), { capture: true, passive: true });
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.isTrusted) return;
+    if (performance.now() - firedAt < 1000) {
+      // Ours already opened the menu.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    } else stop();
+  }, true);
+  document.addEventListener('touchend', (e) => {
+    if (swallowTap && e.cancelable) e.preventDefault();
+    swallowTap = false;
+  }, { capture: true, passive: false });
+}
+
+// ------------------------------------------------------------------ viewer gestures
+
+interface Press {
+  ev: PointerEvent;
+  /** Null when the press is on the margin around the pages. */
+  at: PressTarget | null;
+  /**
+   * tool: a drag drives the active tool. move: a drag moves the selection. tap: only a tap counts, and a
+   * drag is left to the browser's own scrolling.
+   */
+  kind: 'tool' | 'move' | 'tap';
+  moves: PointerEvent[];
+  started: boolean;
+}
+
+interface Pinch {
+  x: number;
+  y: number;
+  dist: number;
+  scale: number;
+  k: number;
+  tx: number;
+  ty: number;
+}
+
+/** Text position under a point, in whichever way the browser offers it. */
+function caretAt(x: number, y: number): { node: Node; offset: number } | null {
+  const d = document as any;
+  if (d.caretPositionFromPoint) {
+    const p = d.caretPositionFromPoint(x, y);
+    return p ? { node: p.offsetNode, offset: p.offset } : null;
+  }
+  const r = d.caretRangeFromPoint?.(x, y);
+  return r ? { node: r.startContainer, offset: r.startOffset } : null;
+}
+
+export class TouchInput {
+  private press: Press | null = null;
+  private pinch: Pinch | null = null;
+  /** This gesture is ours: keep the browser from scrolling with it. */
+  private claimed = false;
+  /** The press was handled as a tap or drag, so no synthetic mouse events should follow. */
+  private handled = false;
+  private textFrom: { node: Node; offset: number } | null = null;
+  private lastTap = { t: -Infinity, x: 0, y: 0 };
+  /** Once a stylus has drawn, fingers scroll instead of drawing, until a tool is picked again. */
+  private fingerScrolls = false;
+  /** The person asked to draw with a finger as well. */
+  private fingerDraws = false;
+  private penExplained = false;
+
+  constructor(private app: App, private viewer: Viewer) {
+    const el = viewer.el;
+    el.addEventListener('touchstart', (e) => this.touchStart(e), { passive: false });
+    el.addEventListener('touchmove', (e) => this.touchMove(e), { passive: false });
+    el.addEventListener('touchend', (e) => this.touchEnd(e), { passive: false });
+    el.addEventListener('touchcancel', (e) => this.touchEnd(e), { passive: false });
+    // Capture on the document runs before the window listeners that tools add for a drag, so the event
+    // that starts a tool also reaches it.
+    document.addEventListener('pointermove', (e) => this.pointerMove(e), true);
+    document.addEventListener('pointerup', (e) => this.pointerUp(e), true);
+    document.addEventListener('pointercancel', (e) => this.pointerCancel(e), true);
+    el.addEventListener('contextmenu', () => (this.press = null), true);
+    app.on('tool', () => (this.fingerScrolls = false));
+  }
+
+  get pinching() {
+    return !!this.pinch;
+  }
+
+  /**
+   * Touch events keep going to the element that was touched, even after a redraw removes it from the page.
+   * They no longer reach the viewer then, so listen on the element as well.
+   */
+  private follow(target: EventTarget | null) {
+    if (!(target instanceof Element)) return;
+    const move = (e: Event) => !target.isConnected && this.touchMove(e as TouchEvent);
+    const end = (e: Event) => {
+      if (!target.isConnected) this.touchEnd(e as TouchEvent);
+      target.removeEventListener('touchmove', move);
+      target.removeEventListener('touchend', end);
+      target.removeEventListener('touchcancel', end);
+    };
+    target.addEventListener('touchmove', move, { passive: false });
+    target.addEventListener('touchend', end, { passive: false });
+    target.addEventListener('touchcancel', end, { passive: false });
+  }
+
+  /** Returns true when the press is taken care of here. */
+  pointerDown(ev: PointerEvent, at: PressTarget | null): boolean {
+    if (!isDirect(ev)) return false;
+    if (this.press || this.pinch || this.viewer.isDragging) return true; // an extra finger, or a resting palm
+    this.follow(ev.target);
+    const { app, viewer } = this;
+    const tool = app.tool();
+    const drawing = !!tool?.pointerDown && tool.id !== 'select' && tool.id !== 'hand';
+    this.handled = false;
+    this.textFrom = null;
+
+    if (at?.handle) {
+      this.claimed = this.handled = true;
+      viewer.press(ev, at);
+      return true;
+    }
+    if (ev.pointerType === 'pen' && at && drawing) {
+      if (tool!.freehand && !this.fingerScrolls && !this.fingerDraws) this.penTakesOver();
+      this.claimed = true;
+      this.press = { ev, at, kind: 'tool', moves: [], started: false };
+      this.start(null);
+      return true;
+    }
+    let kind: Press['kind'] = 'tap';
+    if (at && drawing && !(tool!.freehand && this.fingerScrolls)) kind = 'tool';
+    else if (at?.hit && !drawing && tool?.id !== 'hand' && !at.hit.locked && app.store.selection.includes(at.hit.id)) kind = 'move';
+    this.claimed = kind !== 'tap';
+    this.press = { ev, at, kind, moves: [], started: false };
+    return true;
+  }
+
+  private penTakesOver() {
+    this.fingerScrolls = true;
+    if (this.penExplained) return;
+    this.penExplained = true;
+    const run = () => {
+      this.fingerDraws = true;
+      this.fingerScrolls = false;
+    };
+    toast('The stylus draws and your finger scrolls.', { ms: 6000, action: { label: 'Draw with finger too', run } });
+  }
+
+  /** Hand the press to the viewer, then replay the movement that was held back. */
+  private start(current: PointerEvent | null) {
+    const p = this.press!;
+    p.started = this.handled = true;
+    const { viewer } = this;
+    const tool = this.app.tool();
+    const onText = !!tool?.textSelect && !!p.at && !p.at.hit && viewer.isTextTarget(p.at.pv, p.ev.target);
+    viewer.press(p.ev, p.at!, !!current);
+    if (onText) this.textFrom = this.caret(p.ev);
+    for (const m of p.moves) if (m !== current) viewer.replayDrag(m);
+    p.moves = [];
+    if (current && this.textFrom) this.extendText(current);
+  }
+
+  private pointerMove(e: PointerEvent) {
+    const p = this.press;
+    if (!p || e.pointerId !== p.ev.pointerId) return;
+    if (p.started) {
+      if (this.textFrom) this.extendText(e);
+      return;
+    }
+    const moved = Math.hypot(e.clientX - p.ev.clientX, e.clientY - p.ev.clientY);
+    if (p.kind === 'tap') {
+      if (moved > SLOP) this.press = null;
+      return;
+    }
+    p.moves.push(e);
+    if (moved > SURE_MOVE || (moved > SLOP && e.timeStamp - p.ev.timeStamp > PINCH_WAIT_MS)) this.start(e);
+  }
+
+  private pointerUp(e: PointerEvent) {
+    const p = this.press;
+    if (!p || e.pointerId !== p.ev.pointerId) return;
+    if (!p.started) this.tap(p);
+    this.press = null;
+    this.textFrom = null;
+  }
+
+  private pointerCancel(e: PointerEvent) {
+    if (this.press && e.pointerId === this.press.ev.pointerId) this.press = null;
+    this.textFrom = null;
+  }
+
+  private tap(p: Press) {
+    const { app, viewer } = this;
+    const tool = app.tool();
+    const now = performance.now();
+    const { clientX: x, clientY: y } = p.ev;
+    const twice = now - this.lastTap.t < DOUBLE_TAP_MS && Math.hypot(x - this.lastTap.x, y - this.lastTap.y) < DOUBLE_TAP_PX;
+    this.lastTap = twice ? { t: -Infinity, x, y } : { t: now, x, y };
+    if (!p.at) {
+      viewer.commitEdits();
+      app.store.clearSelection();
+      return;
+    }
+    // With the stylus drawing, a finger tap must not leave a dot.
+    if (p.kind === 'tap' && tool?.freehand) return;
+    // A tap can't select text. On a mark it selects the mark, elsewhere it does nothing.
+    if (tool?.textSelect && !p.at.hit) return;
+    this.handled = true;
+    if (twice && !p.at.hit && (tool?.id === 'select' || tool?.id === 'hand')) {
+      if (viewer.zoomMode === 'custom') viewer.setZoom('fit-width');
+      else viewer.zoomAt(viewer.scale * 2, x, y);
+      return;
+    }
+    viewer.press(p.ev, p.at);
+  }
+
+  // ---------------------------------------------------------------- text under a finger
+
+  private caret(e: PointerEvent) {
+    const c = caretAt(e.clientX, e.clientY);
+    return c && c.node.nodeType === Node.TEXT_NODE && this.viewer.isTextNode(c.node) ? c : null;
+  }
+
+  /** Touch browsers scroll instead of selecting, so stretch the selection from here. */
+  private extendText(e: PointerEvent) {
+    const to = this.caret(e);
+    if (to && this.textFrom) window.getSelection()?.setBaseAndExtent(this.textFrom.node, this.textFrom.offset, to.node, to.offset);
+  }
+
+  // ---------------------------------------------------------------- pinch and scrolling
+
+  private fingers(e: TouchEvent) {
+    return Array.from(e.touches).filter((t) => (t as any).touchType !== 'stylus' && this.viewer.el.contains(t.target as Node));
+  }
+
+  private touchStart(e: TouchEvent) {
+    const f = this.fingers(e);
+    // Not cancelable means the browser is already scrolling with the first finger.
+    if (f.length !== 2 || !e.cancelable || this.press?.started || this.viewer.isDragging) return;
+    e.preventDefault();
+    this.press = null;
+    this.claimed = this.handled = true;
+    const [a, b] = f;
+    const x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2;
+    const { pagesEl } = this.viewer;
+    const r = pagesEl.getBoundingClientRect();
+    pagesEl.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
+    pagesEl.style.willChange = 'transform';
+    this.pinch = { x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0 };
+    this.viewer.emit('gesture', true);
+  }
+
+  private touchMove(e: TouchEvent) {
+    const p = this.pinch;
+    if (p) {
+      if (e.cancelable) e.preventDefault();
+      const [a, b] = this.fingers(e);
+      if (!b) return;
+      const k = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.dist;
+      p.k = clamp(k, 0.1 / p.scale, 8 / p.scale);
+      p.tx = (a.clientX + b.clientX) / 2 - p.x;
+      p.ty = (a.clientY + b.clientY) / 2 - p.y;
+      this.viewer.pagesEl.style.transform = `translate(${p.tx}px, ${p.ty}px) scale(${p.k})`;
+      return;
+    }
+    if (this.claimed && e.cancelable) e.preventDefault();
+  }
+
+  private touchEnd(e: TouchEvent) {
+    if (this.pinch && this.fingers(e).length < 2) this.endPinch();
+    if (this.handled && e.cancelable) e.preventDefault();
+    if (!e.touches.length) this.claimed = this.handled = false;
+  }
+
+  private endPinch() {
+    const p = this.pinch!;
+    this.pinch = null;
+    const { viewer } = this;
+    const { style } = viewer.pagesEl;
+    style.transform = style.transformOrigin = style.willChange = '';
+    // A steady two-finger drag is a scroll: keep the zoom exactly as it was.
+    if (Math.abs(p.k - 1) < 0.04) viewer.el.scrollBy({ left: -p.tx, top: -p.ty, behavior: 'instant' as ScrollBehavior });
+    else viewer.zoomAt(p.scale * p.k, p.x, p.y, p.x + p.tx, p.y + p.ty);
+    viewer.emit('gesture', false);
+  }
+}
+
+// ------------------------------------------------------------------ selection bar
+
+/** Floating actions beside the selected items. Shown on touch screens only. */
+export class SelectionBar {
+  readonly el = h('div', { class: 'touch-bar', role: 'toolbar', 'aria-label': 'Selection', hidden: true });
+  private key = '';
+  private frame = 0;
+  private busy = false;
+
+  constructor(private app: App, private stage: HTMLElement) {
+    stage.append(this.el);
+    const update = () => {
+      cancelAnimationFrame(this.frame);
+      this.frame = requestAnimationFrame(() => this.update());
+    };
+    const { store, viewer } = app;
+    store.on('selection', update);
+    store.on('change', update);
+    viewer.on('layout', update);
+    viewer.on('gesture', (on) => {
+      this.busy = on;
+      update();
+    });
+    app.on('view', update);
+    app.on('tool', update);
+    viewer.el.addEventListener('scroll', update, { passive: true });
+  }
+
+  private update() {
+    const { app, el } = this;
+    const { store, viewer } = app;
+    const box = touchActive() && !this.busy && !viewer.isEditing && app.activeView === 'pages' ? viewer.selectionBox() : null;
+    const pv: PageView | undefined = box ? viewer.pageView(box.pageId) : undefined;
+    if (!box || !pv) {
+      el.hidden = true;
+      return;
+    }
+    const objs = store.selectedObjs();
+    const locked = objs.some((o) => o.locked);
+    const type = objs.length === 1 ? app.registry.objectTypes.get(objs[0].type) : undefined;
+    const canEdit = !!type?.onDoubleClick && !locked;
+    const key = `${store.selection.join()}|${locked}|${canEdit}`;
+    if (key !== this.key) {
+      this.key = key;
+      const button = (icon: string, label: string, run: () => void, cls = '') => h('button', { class: `touch-bar-btn ${cls}`, title: label, 'aria-label': label, html: icon, onclick: run });
+      const more = button(Ellipsis, 'More', () => {
+        const r = more.getBoundingClientRect();
+        viewer.selectionMenu(r.left, r.bottom + 6);
+      });
+      el.replaceChildren(
+        ...(canEdit ? [button(Pencil, 'Edit', () => viewer.editSelection())] : []),
+        ...(locked ? [] : [
+          button(SlidersHorizontal, 'Properties', () => app.shell.showRight('properties')),
+          button(Copy, 'Duplicate', () => void store.duplicateObjs(store.selection)),
+          button(Trash2, 'Delete', () => store.removeObjs(store.selection), 'danger'),
+        ]),
+        more,
+      );
+    }
+    el.hidden = false;
+    // Above the selection when there is room, otherwise below it, and always inside the stage.
+    const s = this.stage.getBoundingClientRect();
+    const a = viewer.pageToClient(pv, box.rect.x, box.rect.y);
+    const b = viewer.pageToClient(pv, box.rect.x + box.rect.w, box.rect.y + box.rect.h);
+    const top = Math.min(a.y, b.y) - s.top, bottom = Math.max(a.y, b.y) - s.top;
+    const w = el.offsetWidth, hgt = el.offsetHeight, gap = 18, edge = 64;
+    if (bottom < 0 || top > s.height) {
+      el.hidden = true;
+      return;
+    }
+    const y = top - hgt - gap >= edge ? top - hgt - gap : bottom + gap;
+    el.style.left = `${clamp((a.x + b.x) / 2 - s.left - w / 2, 8, Math.max(8, s.width - w - 8))}px`;
+    el.style.top = `${clamp(y, edge, Math.max(edge, s.height - hgt - 84))}px`;
+  }
+}

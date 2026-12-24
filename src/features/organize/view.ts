@@ -45,6 +45,7 @@ export class OrganizeView implements SelectionHost {
   private tiles = new Map<string, Tile>();
   private sel = new Set<string>();
   private anchor: string | null = null;
+  private lastTap: { id: string | null; t: number } = { id: null, t: 0 };
   private focusId: string | null = null;
   private shown = false;
   private dirty = true;
@@ -490,6 +491,10 @@ export class OrganizeView implements SelectionHost {
   private onPointerDown(e: PointerEvent) {
     if (e.button !== 0 || !this.app.store.isOpen) return;
     if ((e.target as HTMLElement).closest('.organize-tile-actions')) return;
+    if (e.pointerType === 'touch' || (e.pointerType === 'pen' && navigator.maxTouchPoints > 0)) {
+      this.onTouchDown(e);
+      return;
+    }
     this.root.classList.remove('kbd');
     this.scroll.focus({ preventScroll: true });
     const id = this.tileAt(e.target);
@@ -555,6 +560,78 @@ export class OrganizeView implements SelectionHost {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  /**
+   * Fingers: tap pages to add or remove them from the selection, double-tap to open one, swipe to scroll,
+   * hold and drag to move. Holding still opens the menu (the long press in ui/touch.ts).
+   */
+  private onTouchDown(e: PointerEvent) {
+    if (!e.isPrimary) return;
+    const id = this.tileAt(e.target);
+    const pid = e.pointerId;
+    const { clientX: sx, clientY: sy } = e;
+    const HOLD_MS = 300;
+    let held = false;
+    let moved = false;
+    this.root.classList.remove('kbd');
+    const hold = id
+      ? setTimeout(() => {
+          held = true;
+          if (!this.sel.has(id)) this.sel = new Set([id]);
+          this.focusId = this.anchor = id;
+          this.paintSelection();
+          this.tiles.get(id)?.el.classList.add('held');
+        }, HOLD_MS)
+      : undefined;
+    // Once the page is held, the browser must not scroll with this finger.
+    const block = (ev: TouchEvent) => held && ev.cancelable && ev.preventDefault();
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+      moved = true;
+      clearTimeout(hold);
+      if (!held) return;
+      if (!this.drag) {
+        this.app.ui.closeMenu();
+        this.startDrag(ev);
+      }
+      if (this.drag) {
+        this.drag.x = ev.clientX;
+        this.drag.y = ev.clientY;
+        this.updateDrag();
+      }
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      clearTimeout(hold);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      this.scroll.removeEventListener('touchmove', block);
+      if (id) this.tiles.get(id)?.el.classList.remove('held');
+      if (this.drag) this.finishDrag(ev.type === 'pointerup');
+      else if (ev.type === 'pointerup' && !moved && !held) this.tapTile(id);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    this.scroll.addEventListener('touchmove', block, { passive: false });
+  }
+
+  private tapTile(id: string | null) {
+    const now = performance.now();
+    const twice = !!id && this.lastTap.id === id && now - this.lastTap.t < 350;
+    this.lastTap = twice ? { id: null, t: 0 } : { id, t: now };
+    if (twice) {
+      this.openPage(id!);
+      return;
+    }
+    if (!id) this.sel.clear();
+    else if (this.sel.has(id)) this.sel.delete(id);
+    else this.sel.add(id);
+    if (id) this.focusId = this.anchor = id;
+    this.paintSelection();
   }
 
   private startDrag(ev: PointerEvent) {

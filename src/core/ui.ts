@@ -46,6 +46,22 @@ export function svgEl(markup: string, cls = 'ui-icon'): HTMLElement {
 
 // ------------------------------------------------------------------ toasts
 
+/**
+ * Reword help text for touch screens: "click" becomes "tap", and sentences about keys are left out.
+ * Text is returned as it is when a mouse is in use.
+ */
+export function touchText(s: string, touch = document.documentElement.hasAttribute('data-touch')): string {
+  if (!touch) return s;
+  const kept = s.split(/(?<=[.!?])\s+/).filter((part) => !/\b(Press|Hold) (Enter|Return|Esc|Shift|Space|Alt|Option|Delete)\b/i.test(part));
+  return (kept.length ? kept.join(' ') : s)
+    .replace(/\bEsc or click\b/g, 'Tap')
+    .replace(/\b([Dd])ouble-click/g, '$1ouble-tap')
+    .replace(/\bRight-click\b/g, 'Touch and hold')
+    .replace(/\bright-click\b/g, 'touch and hold')
+    .replace(/\bClick(ing)?\b/g, (_, ing) => (ing ? 'Tapping' : 'Tap'))
+    .replace(/\bclick(ing)?\b/g, (_, ing) => (ing ? 'tapping' : 'tap'));
+}
+
 let toastHost: HTMLElement | null = null;
 export interface ToastOptions {
   kind?: 'info' | 'success' | 'warn' | 'error';
@@ -54,6 +70,7 @@ export interface ToastOptions {
 }
 /** Show a transient message. Returns a function that closes it. */
 export function toast(message: string, opts: ToastOptions = {}): () => void {
+  message = touchText(message);
   if (!toastHost) {
     toastHost = h('div', { class: 'ui-toasts', role: 'status', 'aria-live': 'polite' });
     document.body.append(toastHost);

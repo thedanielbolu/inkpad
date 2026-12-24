@@ -13,6 +13,7 @@ import { moveObjPoints } from '../core/store';
 import type { Obj, Page, Rect } from '../core/types';
 import { contextMenu, h } from '../core/ui';
 import { clamp, debounce, rectFromPoints, rectsIntersect, throttleRaf, unionRects } from '../core/util';
+import { TouchInput, isDirect } from './touch';
 
 export interface PageView {
   id: string;
@@ -39,6 +40,19 @@ export interface ViewerEvents {
   scale: number;
   rendered: string;
   layout: void;
+  /** A drag or pinch started (true) or ended (false). */
+  gesture: boolean;
+}
+
+/** What a press on a page landed on. */
+export interface PressTarget {
+  pv: PageView;
+  x: number;
+  y: number;
+  hit: Obj | null;
+  /** Resize or endpoint handle id. */
+  handle: string | null;
+  objEl: HTMLElement | null;
 }
 
 const GAP = 16;
@@ -71,6 +85,14 @@ export class Viewer extends Emitter<ViewerEvents> {
   private editor: { commit(): void } | null = null;
   private lastDown: { id: string; t: number; x: number; y: number } | null = null;
   private dragging = false;
+  private dragMove: ((ev: PointerEvent) => void) | null = null;
+  /** How far the view is scrolled past the top of the current page, to keep the place when things move. */
+  private pageOffset = 0;
+  /** Scale the pages were last laid out at. */
+  private placedScale = 0;
+  /** Another view covered this one, so the scroll position has to be put back. */
+  private revealOnShow = false;
+  private touch: TouchInput;
 
   constructor(private app: App) {
     super();
@@ -81,8 +103,11 @@ export class Viewer extends Emitter<ViewerEvents> {
     const st = app.store;
     st.on('doc', () => {
       this.zoomMode = 'fit-width';
+      this.currentPageId = null;
+      this.pageOffset = 0;
       this.rebuild();
       this.el.scrollTop = 0;
+      this.updateCurrentPage();
     });
     st.on('change', (c) => {
       if (c.structure) this.rebuild();
@@ -99,8 +124,10 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.pagesEl.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     this.pagesEl.addEventListener('pointermove', (e) => this.onHover(e));
     this.pagesEl.addEventListener('contextmenu', (e) => this.onContextMenu(e));
+    this.touch = new TouchInput(app, this);
     this.el.addEventListener('pointerdown', (e) => {
       if (e.target === this.el || e.target === this.pagesEl) {
+        if (this.touch.pointerDown(e, null)) return;
         this.commitEdits();
         this.app.store.clearSelection();
       }
@@ -113,8 +140,12 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** Recreate page views to match the store (reuses views of unchanged pages). */
   rebuild() {
     const pages = this.app.store.pages;
-    const anchor = this.currentPageId;
     const keep = new Set(pages.map((p) => p.id));
+    if (this.currentPageId && !keep.has(this.currentPageId)) {
+      // The current page is going away: stay at the same spot, on the page that takes its place.
+      const at = Array.from(this.pagesEl.children).findIndex((el) => (el as HTMLElement).dataset.pageId === this.currentPageId);
+      this.currentPageId = pages[clamp(at, 0, pages.length - 1)]?.id ?? null;
+    }
     for (const [id, pv] of this.views) {
       if (!keep.has(id)) {
         this.destroyView(pv);
@@ -136,7 +167,20 @@ export class Viewer extends Emitter<ViewerEvents> {
     }
     this.pagesEl.replaceChildren(frag);
     this.layout();
-    if (anchor && this.views.has(anchor)) this.goToPage(anchor, { instant: true });
+    this.keepPlace();
+    // The page may be the same but its number can be new.
+    if (this.currentPageId) this.emit('page', this.currentPageId);
+  }
+
+  /** Scroll back to where the view was on the current page. `grow` is the change in zoom since then. */
+  private keepPlace(grow = 1) {
+    if (this.isHidden()) {
+      this.revealOnShow = true;
+      return;
+    }
+    this.revealOnShow = false;
+    const pv = this.currentPageId ? this.views.get(this.currentPageId) : undefined;
+    if (pv) this.el.scrollTop = pv.el.offsetTop + this.pageOffset * grow;
     this.updateCurrentPage();
   }
 
@@ -204,11 +248,17 @@ export class Viewer extends Emitter<ViewerEvents> {
     }
     // While another view (Organize, Compare) covers the viewer it has no size: keep the current
     // scale and bitmaps instead of re-rendering everything at a tiny scale.
-    if (this.isHidden()) return;
+    if (this.isHidden()) {
+      this.revealOnShow = true;
+      return;
+    }
     const next = this.computeScale();
     const changed = Math.abs(next - this.scale) > 1e-4;
     this.scale = next;
     for (const pv of this.views.values()) this.sizeView(pv);
+    const grow = this.placedScale ? next / this.placedScale : 1;
+    this.placedScale = next;
+    if (this.revealOnShow || Math.abs(grow - 1) > 1e-4) this.keepPlace(grow);
     if (changed) this.emit('scale', this.scale);
     this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id));
     this.refreshLayers();
@@ -478,6 +528,7 @@ export class Viewer extends Emitter<ViewerEvents> {
       return;
     }
     if (type.resizable === false || type.autoSize) return;
+    if (Math.min(o.w, o.h) * s < 90) el.classList.add('obj-compact');
     const pos: [string, number, number, string][] = [
       ['nw', 0, 0, 'nwse-resize'], ['n', 0.5, 0, 'ns-resize'], ['ne', 1, 0, 'nesw-resize'], ['e', 1, 0.5, 'ew-resize'],
       ['se', 1, 1, 'nwse-resize'], ['s', 0.5, 1, 'ns-resize'], ['sw', 0, 1, 'nesw-resize'], ['w', 0, 0.5, 'ew-resize'],
@@ -540,13 +591,18 @@ export class Viewer extends Emitter<ViewerEvents> {
   }
 
   private updateCurrentPage() {
+    if (this.isHidden()) return; // nothing has a position, so every page would seem to be at the top
     const top = this.el.scrollTop + this.el.clientHeight * 0.35;
-    let cur: string | null = null;
-    for (const pv of this.views.values()) {
-      if (pv.el.offsetTop <= top) cur = pv.id;
-      else break;
+    let at: PageView | undefined;
+    // Go by the document's order: `views` keeps the order in which pages were first shown.
+    for (const p of this.app.store.pages) {
+      const pv = this.views.get(p.id);
+      if (!pv) continue;
+      if (at && pv.el.offsetTop > top) break;
+      at = pv;
     }
-    cur = cur || this.app.store.pages[0]?.id || null;
+    this.pageOffset = at ? this.el.scrollTop - at.el.offsetTop : 0;
+    const cur = at?.id ?? null;
     if (cur !== this.currentPageId) {
       this.currentPageId = cur;
       if (cur) this.emit('page', cur);
@@ -565,8 +621,12 @@ export class Viewer extends Emitter<ViewerEvents> {
       const r = pv.el.getBoundingClientRect();
       top = pv.el.offsetTop + (c.y - r.top) - this.el.clientHeight * 0.25;
     }
-    this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
     this.currentPageId = page.id;
+    const covered = this.isHidden();
+    this.pageOffset = (covered ? top : Math.max(0, top)) - pv.el.offsetTop;
+    // Nothing can scroll while another view covers this one: go there when it is shown again.
+    if (covered) this.revealOnShow = true;
+    else this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
     this.emit('page', page.id);
   }
 
@@ -605,6 +665,26 @@ export class Viewer extends Emitter<ViewerEvents> {
     }
   }
 
+  /** Set the zoom so the page point under (x, y) ends up under (toX, toY). Works between pages too. */
+  zoomAt(z: number, x: number, y: number, toX = x, toY = y) {
+    let pv: PageView | null = null;
+    let best = Infinity;
+    for (const v of this.views.values()) {
+      const r = v.el.getBoundingClientRect();
+      const d = Math.max(r.top - y, y - r.bottom, 0);
+      if (d < best) [pv, best] = [v, d];
+      if (!d) break;
+    }
+    const before = pv && this.clientToPage(pv, x, y);
+    this.zoomMode = 'custom';
+    this.scale = clamp(z, 0.1, 8);
+    this.layout();
+    if (!pv || !before) return;
+    const after = this.pageToClient(pv, before.x, before.y);
+    this.el.scrollTop += after.y - toY;
+    this.el.scrollLeft += after.x - toX;
+  }
+
   zoomBy(factor: number, anchor?: { cx: number; cy: number }) {
     this.setZoom(this.scale * factor, anchor);
   }
@@ -621,6 +701,10 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** An in-place editor (e.g. text editing) registers here so saves/clicks can commit it. */
   setEditor(editor: { commit(): void } | null) {
     this.editor = editor;
+  }
+
+  get isEditing() {
+    return !!this.editor;
   }
 
   /** Commit any in-place edit in progress. */
@@ -647,24 +731,46 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** Track a pointer drag in page coordinates of `pv`. */
   trackDrag(pv: PageView, start: PointerEvent, onMove: (x: number, y: number, ev: PointerEvent) => void, onUp?: (x: number, y: number, ev: PointerEvent) => void) {
     this.dragging = true;
+    this.emit('gesture', true);
     const id = start.pointerId;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       onMove(p.x, p.y, ev);
     };
+    this.dragMove = move;
+    // A finger's events stay with the element it landed on. Redrawing can remove that element mid-drag, so
+    // send them to the viewer instead.
+    if (isDirect(start)) {
+      try {
+        this.el.setPointerCapture(id);
+      } catch {
+        /* the finger is already up */
+      }
+    }
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       this.dragging = false;
+      this.dragMove = null;
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       onUp?.(p.x, p.y, ev);
+      this.emit('gesture', false);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  get isDragging() {
+    return this.dragging;
+  }
+
+  /** Feed a held-back move to the drag in progress (see TouchInput). */
+  replayDrag(ev: PointerEvent) {
+    this.dragMove?.(ev);
   }
 
   private hitTest(page: Page, x: number, y: number): Obj | null {
@@ -678,7 +784,7 @@ export class Viewer extends Emitter<ViewerEvents> {
   }
 
   private onHover(e: PointerEvent) {
-    if (this.dragging || e.buttons) return;
+    if (this.dragging || e.buttons || e.pointerType === 'touch') return;
     const tool = this.app.tool();
     if (!tool?.pointerHover) return;
     const pvEl = (e.target as HTMLElement).closest('.pv') as HTMLElement | null;
@@ -698,17 +804,27 @@ export class Viewer extends Emitter<ViewerEvents> {
     if (!pv) return;
     const store = this.app.store;
     const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
-    const tool = this.app.tool();
-    const handleEl = target.closest('[data-handle]') as HTMLElement | null;
     const objEl = target.closest('.obj') as HTMLElement | null;
     const hit = objEl ? store.obj(objEl.dataset.id!) || null : this.hitTest(pv.page, x, y);
+    const handle = (hit && (target.closest('[data-handle]') as HTMLElement | null)?.dataset.handle) || null;
+    const at: PressTarget = { pv, x, y, hit, handle, objEl };
+    if (!this.touch.pointerDown(ev, at)) this.press(ev, at);
+  }
+
+  /**
+   * Use the active tool at a point, or select, move and resize. Touch input calls this once it knows the
+   * gesture, with `drag` set when the finger is already moving, so a tap and then a drag is no double tap.
+   */
+  press(ev: PointerEvent, { pv, x, y, hit, handle, objEl }: PressTarget, drag = false) {
+    const store = this.app.store;
+    const tool = this.app.tool();
 
     // Finish an in-place edit when clicking elsewhere.
     if (this.editor && !(objEl && objEl.contains(document.activeElement))) this.commitEdits();
 
-    if (handleEl && hit) {
+    if (handle && hit) {
       ev.preventDefault();
-      this.startHandleDrag(pv, ev, hit, handleEl.dataset.handle!);
+      this.startHandleDrag(pv, ev, hit, handle);
       return;
     }
     if (tool && tool.id !== 'select' && tool.id !== 'hand' && tool.pointerDown) {
@@ -735,8 +851,8 @@ export class Viewer extends Emitter<ViewerEvents> {
       ev.preventDefault();
       this.el.focus({ preventScroll: true });
       const now = performance.now();
-      const dbl = this.lastDown && this.lastDown.id === hit.id && now - this.lastDown.t < 450 && Math.hypot(ev.clientX - this.lastDown.x, ev.clientY - this.lastDown.y) < 6;
-      this.lastDown = { id: hit.id, t: now, x: ev.clientX, y: ev.clientY };
+      const dbl = !drag && this.lastDown && this.lastDown.id === hit.id && now - this.lastDown.t < 450 && Math.hypot(ev.clientX - this.lastDown.x, ev.clientY - this.lastDown.y) < (isDirect(ev) ? 30 : 6);
+      this.lastDown = drag ? null : { id: hit.id, t: now, x: ev.clientX, y: ev.clientY };
       if (ev.shiftKey || ev.metaKey) {
         store.toggleSelect(hit.id);
         return;
@@ -744,12 +860,7 @@ export class Viewer extends Emitter<ViewerEvents> {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
       if (dbl) {
         this.lastDown = null;
-        const type = this.app.registry.objectTypes.get(hit.type);
-        const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${hit.id}"]`);
-        if (type?.onDoubleClick && el && !hit.locked) {
-          type.onDoubleClick(hit, el, { app: this.app, page: pv.page, pv, scale: this.scale, selected: true });
-          return;
-        }
+        if (this.openEditor(pv, hit)) return;
       }
       if (!hit.locked) this.startMove(pv, ev, x, y);
       return;
@@ -759,6 +870,22 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.el.focus({ preventScroll: true });
     if (!ev.shiftKey) store.clearSelection();
     this.startMarquee(pv, ev, x, y);
+  }
+
+  /** Open an object's own editor, as a double click does. */
+  private openEditor(pv: PageView, o: Obj): boolean {
+    const type = this.app.registry.objectTypes.get(o.type);
+    const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${o.id}"]`);
+    if (!type?.onDoubleClick || !el || o.locked) return false;
+    type.onDoubleClick(o, el, { app: this.app, page: pv.page, pv, scale: this.scale, selected: true });
+    return true;
+  }
+
+  /** Edit the single selected object (touch selection bar). */
+  editSelection() {
+    const f = this.app.store.selection.length === 1 ? this.app.store.find(this.app.store.selection[0]) : null;
+    const pv = f && this.views.get(f.page.id);
+    if (f && pv) this.openEditor(pv, f.obj);
   }
 
   private startPan(ev: PointerEvent) {
@@ -772,9 +899,11 @@ export class Viewer extends Emitter<ViewerEvents> {
       this.el.classList.remove('panning');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   private startMove(pv: PageView, ev: PointerEvent, x0: number, y0: number) {
@@ -879,37 +1008,53 @@ export class Viewer extends Emitter<ViewerEvents> {
     // Let the browser handle selected text (Copy).
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && this.textLayers(pv).some(layer => layer.contains(sel.anchorNode))) return;
+    // Touching and holding text selects it. Our own long press is not trusted, a browser's says 'touch'.
+    const held = !e.isTrusted || (e as PointerEvent).pointerType === 'touch';
+    if (held && this.app.tool()?.textSelect && this.isTextTarget(pv, target)) return;
     e.preventDefault();
     const store = this.app.store;
     const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
     const objEl = target.closest('.obj') as HTMLElement | null;
     const hit = objEl ? store.obj(objEl.dataset.id!) : this.hitTest(pv.page, x, y);
-    const items: MenuItem[] = [];
     if (hit) {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
-      const objs = store.selectedObjs();
-      const type = this.app.registry.objectTypes.get(hit.type);
-      items.push(
-        { label: 'Copy', shortcut: 'Mod+C', run: () => this.copySelection() },
-        { label: 'Duplicate', shortcut: 'Mod+D', run: () => store.duplicateObjs(store.selection) },
-        '-',
-        { label: 'Bring to Front', run: () => store.reorderObj(hit.id, 'front') },
-        { label: 'Send to Back', run: () => store.reorderObj(hit.id, 'back') },
-        { label: hit.locked ? 'Unlock' : 'Lock', run: () => store.updateObjs(store.selection, (o) => (o.locked = !hit.locked), hit.locked ? 'Unlock' : 'Lock') },
-      );
-      const extra = [...(type?.contextItems?.(hit, this.app) || []), ...this.app.registry.objectMenu.flatMap((fn) => fn(objs, this.app))];
-      if (extra.length) items.push('-', ...extra);
-      items.push('-', { label: 'Delete', shortcut: 'Delete', danger: true, run: () => store.removeObjs(store.selection) });
-    } else {
-      if (this.app.clipboard?.length) items.push({ label: 'Paste', shortcut: 'Mod+V', run: () => this.paste(pv.id, x, y) });
-      items.push(
-        { label: 'Rotate Page Right', run: () => store.rotatePages([pv.id], 90) },
-        { label: 'Rotate Page Left', run: () => store.rotatePages([pv.id], -90) },
-      );
-      const extra = this.app.registry.pageMenu.flatMap((fn) => fn(pv.page, x, y, this.app));
-      if (extra.length) items.push('-', ...extra);
+      contextMenu(e.clientX, e.clientY, this.objectItems(hit));
+      return;
     }
+    const items: MenuItem[] = [];
+    if (this.app.clipboard?.length) items.push({ label: 'Paste', shortcut: 'Mod+V', run: () => this.paste(pv.id, x, y) });
+    items.push(
+      { label: 'Rotate Page Right', run: () => store.rotatePages([pv.id], 90) },
+      { label: 'Rotate Page Left', run: () => store.rotatePages([pv.id], -90) },
+    );
+    const extra = this.app.registry.pageMenu.flatMap((fn) => fn(pv.page, x, y, this.app));
+    if (extra.length) items.push('-', ...extra);
     contextMenu(e.clientX, e.clientY, items);
+  }
+
+  /** The selection's context menu at a client point (touch selection bar). */
+  selectionMenu(x: number, y: number) {
+    const o = this.app.store.selectedObjs()[0];
+    if (o) contextMenu(x, y, this.objectItems(o));
+  }
+
+  /** Menu for the selected objects; `hit` is the one that was pressed. */
+  private objectItems(hit: Obj): MenuItem[] {
+    const store = this.app.store;
+    const objs = store.selectedObjs();
+    const type = this.app.registry.objectTypes.get(hit.type);
+    const items: MenuItem[] = [
+      { label: 'Copy', shortcut: 'Mod+C', run: () => this.copySelection() },
+      { label: 'Duplicate', shortcut: 'Mod+D', run: () => store.duplicateObjs(store.selection) },
+      '-',
+      { label: 'Bring to Front', run: () => store.reorderObj(hit.id, 'front') },
+      { label: 'Send to Back', run: () => store.reorderObj(hit.id, 'back') },
+      { label: hit.locked ? 'Unlock' : 'Lock', run: () => store.updateObjs(store.selection, (o) => (o.locked = !hit.locked), hit.locked ? 'Unlock' : 'Lock') },
+    ];
+    const extra = [...(type?.contextItems?.(hit, this.app) || []), ...this.app.registry.objectMenu.flatMap((fn) => fn(objs, this.app))];
+    if (extra.length) items.push('-', ...extra);
+    items.push('-', { label: 'Delete', shortcut: 'Delete', danger: true, run: () => store.removeObjs(store.selection) });
+    return items;
   }
 
   // ------------------------------------------------------------------ clipboard & keyboard actions
@@ -964,6 +1109,12 @@ export class Viewer extends Emitter<ViewerEvents> {
   isTextTarget(pv: PageView, target: EventTarget | null): boolean {
     return target instanceof HTMLElement && !target.classList.contains('endOfContent')
       && this.textLayers(pv).some(layer => layer !== target && layer.contains(target));
+  }
+
+  /** True for a text node in the selectable text of any page. */
+  isTextNode(node: Node): boolean {
+    const pv = this.views.get((node.parentElement?.closest('.pv') as HTMLElement | null)?.dataset.pageId || '');
+    return !!pv && this.isTextTarget(pv, node.parentElement);
   }
 
   /**

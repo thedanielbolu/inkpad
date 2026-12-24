@@ -1,11 +1,14 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './styles/app.css';
 import './styles/mercury.css';
+import './styles/touch.css';
 import { app } from './core/app';
 import { installBuiltins } from './core/builtins';
 import { features } from './features';
 import { Shell } from './ui/shell';
+import { initTouch } from './ui/touch';
 
+initTouch();
 installBuiltins(app);
 for (const f of features) {
   try {

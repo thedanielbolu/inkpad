@@ -13,9 +13,9 @@ export function installBuiltins(app: App) {
   app.registerMode({ id: 'protect', label: 'Protect', order: 50, icon: Shield });
   app.registerMode({ id: 'tools', label: 'Tools', order: 60, icon: Wrench });
 
-  app.registerTool({ id: 'select', mode: 'all', label: 'Select', icon: MousePointer2, shortcut: 'v', order: 0, cursor: 'default', hint: 'Click an item to select it. Drag to move; drag on empty space to select several.' });
-  app.registerTool({ id: 'hand', mode: 'all', label: 'Hand', icon: Hand, shortcut: 'h', order: 1, cursor: 'grab', hint: 'Drag to scroll. Hold Space with any tool for the hand.' });
-  app.registerTool({ id: 'text-select', mode: 'view', label: 'Select text', icon: TextCursor, shortcut: 'Shift+T', order: 2, cursor: 'text', textSelect: true, hint: 'Drag across text to select and copy it.' });
+  app.registerTool({ id: 'select', mode: 'all', label: 'Select', icon: MousePointer2, shortcut: 'v', order: 0, cursor: 'default', hint: 'Click an item to select it. Drag to move; drag on empty space to select several.', touchHint: 'Tap an item to select it, then drag to move it. Pinch to zoom.' });
+  app.registerTool({ id: 'hand', mode: 'all', label: 'Hand', icon: Hand, shortcut: 'h', order: 1, cursor: 'grab', hint: 'Drag to scroll. Hold Space with any tool for the hand.', touchHint: 'Drag to scroll. Pinch to zoom.' });
+  app.registerTool({ id: 'text-select', mode: 'view', label: 'Select text', icon: TextCursor, shortcut: 'Shift+T', order: 2, cursor: 'text', textSelect: true, hint: 'Drag across text to select and copy it.', touchHint: 'Touch and hold text to select and copy it.' });
 
   const doc = () => app.store.isOpen;
   const notTyping = () => app.store.isOpen && !isTyping();

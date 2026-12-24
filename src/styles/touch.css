@@ -1,0 +1,111 @@
+/*
+ * Touch screens. `data-touch` is set on <html> by ui/touch.ts when the main pointer is a finger, or at the
+ * first touch on a laptop with a touch screen. Works with both the classic and the Mercury look.
+ */
+
+/* The viewer handles pinching itself, so the browser only ever scrolls. */
+.viewer { touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.obj { touch-action: pan-x pan-y; }
+.pv-handle { touch-action: none; }
+
+/* Safari only understands the prefixed property. */
+body { -webkit-user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable] { -webkit-user-select: text; }
+.viewer.text-select .pv-text :is(span, br) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+html[data-touch] { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+/* Pinching a toolbar would zoom the whole app, with no way back: a pinch on the page only zooms the page. */
+html[data-touch] body { touch-action: pan-x pan-y; }
+html[data-touch] button { touch-action: manipulation; }
+
+/* Keep clear of the status bar, rounded corners and home indicator. Zero everywhere else. */
+.app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.app:not([data-ui='mercury']) { grid-template-rows: var(--tb-h) auto minmax(0, 1fr) calc(28px + env(safe-area-inset-bottom)); }
+.app:not([data-ui='mercury']) .status { padding-bottom: env(safe-area-inset-bottom); }
+.app[data-ui='mercury'] .main { padding-bottom: max(var(--space-page), env(safe-area-inset-bottom)); }
+
+/* ------------------------------------------------------------------ handles */
+/* Small to look at, big to touch. */
+html[data-touch] .pv-handle { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-width: 2px; border-radius: 50%; }
+html[data-touch] .pv-handle::after { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
+/* On a small item the middle handles would cover it, leaving nothing to drag. */
+html[data-touch] .obj-compact > .pv-handle:is([data-handle='n'], [data-handle='e'], [data-handle='s'], [data-handle='w']) { display: none; }
+
+/* ------------------------------------------------------------------ selection bar */
+.touch-bar { position: absolute; z-index: 12; display: flex; padding: 3px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.touch-bar-btn { width: 44px; height: 44px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 11px; background: none; color: var(--ink); }
+.touch-bar-btn svg { width: 20px; height: 20px; }
+.touch-bar-btn:active { background: var(--hover); }
+.touch-bar-btn.danger { color: var(--danger); }
+[data-ui='mercury'] .touch-bar { border: 0; border-radius: var(--radius-pill); background: var(--glass-fill); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); box-shadow: var(--shadow-glass), 0 8px 24px rgba(0, 0, 0, 0.12); }
+[data-ui='mercury'] .touch-bar-btn { border-radius: var(--radius-pill); }
+[data-ui='mercury'] .touch-bar-btn svg { stroke-width: 2.2; }
+@media (prefers-reduced-transparency: reduce) {
+  [data-ui='mercury'] .touch-bar { background: var(--glass); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ------------------------------------------------------------------ target sizes: 44px, or as near as fits */
+html[data-touch] .ui-btn { min-height: 44px; padding-inline: 18px; }
+html[data-touch] .ui-menu { min-width: 240px; }
+html[data-touch] .ui-menu-item { min-height: 44px; font-size: 15px; }
+html[data-touch] .ui-menu-kbd { display: none; }
+html[data-touch] .ui-dialog-x, html[data-touch] .ui-toast-x { min-width: 44px; min-height: 44px; }
+html[data-touch] .ui-toast-action { min-height: 36px; }
+html[data-touch] .ui-check { min-height: 44px; }
+html[data-touch] .ui-check input, html[data-touch] .ui-radios input { width: 20px; height: 20px; }
+html[data-touch] .ui-radios label { display: flex; align-items: center; min-height: 40px; }
+html[data-touch] .ui-range { min-height: 44px; }
+html[data-touch] .ui-color { width: 44px; height: 40px; }
+/* 16px stops Safari from zooming in on the field. Fields inside a PDF page keep the size the PDF gives them. */
+html[data-touch] :is(input, select, textarea):not([type='range'], [type='checkbox'], [type='radio'], [type='color'], .pv *) { font-size: 16px; }
+html[data-touch] .ui-input { min-height: 44px; }
+html[data-touch] .swatch { width: 32px; height: 32px; }
+html[data-touch] .props-swatches { gap: 10px; }
+html[data-touch] .side-tab { min-height: 44px; }
+
+/* Classic look */
+html[data-touch] .app:not([data-ui='mercury']) { --tb-h: 56px; }
+@media (max-width: 1100px) { html[data-touch] .app:not([data-ui='mercury']):not(.no-doc) { --tb-h: 104px; } } /* tabs get their own row */
+html[data-touch] .app:not([data-ui='mercury']) .tb-btn { height: 44px; min-width: 44px; }
+html[data-touch] .app:not([data-ui='mercury']) .tb-mode { min-height: 38px; }
+html[data-touch] .app:not([data-ui='mercury']) .tb-zoom, html[data-touch] .app:not([data-ui='mercury']) .tb-zoom-label { height: 44px; }
+html[data-touch] .app:not([data-ui='mercury']) .rail-btn { width: 40px; height: 44px; }
+html[data-touch] .app:not([data-ui='mercury']) .st-btn { width: 36px; }
+
+/* Mercury look */
+html[data-touch] .app[data-ui='mercury'] { --size-control: 44px; --size-top: 60px; --size-bar: 62px; }
+html[data-touch] .app[data-ui='mercury'] .m-gpair .tb-btn { width: 40px; height: 40px; }
+html[data-touch] .app[data-ui='mercury'] .tb-zoom-label { height: 40px; }
+html[data-touch] .app[data-ui='mercury'] .m-palette .strip-tool { min-width: 44px; height: 44px; }
+html[data-touch] .app[data-ui='mercury'] .rail-btn { width: 48px; height: 44px; }
+html[data-touch] .app[data-ui='mercury'] .m-status .st-btn { width: 36px; height: 36px; }
+/* No room to centre the file name between the buttons in portrait. */
+@media (max-width: 900px) {
+  .app[data-ui='mercury'] .tb-title { position: static; flex: 1; min-width: 0; max-width: none; transform: none; justify-content: flex-start; padding-left: 6px; }
+}
+
+/* Narrow windows: Split View, Slide Over and phones. */
+html[data-touch] .app:not([data-ui='mercury']) .strip-tool { min-height: 44px; }
+@media (max-width: 700px) {
+  /* The sidebar covers the page instead of squeezing it. */
+  .app[data-ui='mercury'] .main { position: relative; }
+  .app[data-ui='mercury'] .m-leftcard { position: absolute; z-index: 20; top: 0; bottom: max(var(--space-page), env(safe-area-inset-bottom)); left: var(--space-page); box-shadow: var(--shadow-lift); }
+  .app[data-ui='mercury'] .side-right { right: var(--space-page); bottom: max(var(--space-page), env(safe-area-inset-bottom)); }
+}
+@media (max-width: 500px) {
+  .app[data-ui='mercury'] { --space-page: 10px; --space-actions: 4px; }
+  .app[data-ui='mercury'] .tb-title { display: none; }
+  /* Pinching covers zoom, and the menu has it too. */
+  .app[data-ui='mercury'] .tb-zoom, html[data-touch] .app:not([data-ui='mercury']) .tb-zoom { display: none; }
+}
+@container (max-width: 420px) {
+  .app[data-ui='mercury'] .m-modebar { width: calc(100% - 12px); max-width: none; }
+  .app[data-ui='mercury'] .m-mode { flex: 1 1 0; width: auto; }
+}
+
+/* A tapped button stays "hovered" until the next tap. Only show hover where something can hover. */
+@media (hover: none) {
+  .strip-tool:not(.on):hover, .app[data-ui='mercury'] .m-palette .strip-tool:not(.on):hover,
+  .tb-btn:hover:not(:disabled):not(.primary), .rail-btn:not(.on):hover, .st-btn:hover,
+  .app[data-ui='mercury'] .rail-btn:not(.on):hover { background: none; }
+}
