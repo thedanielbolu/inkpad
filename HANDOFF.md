@@ -29,6 +29,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `feature/ipad-touch` | iPad touch support: `src/ui/viewer.ts`, `src/ui/shell.ts`, `src/styles/`, and touch fixes in feature CSS | 2026-12-24 |
 
 ## Next up
 
