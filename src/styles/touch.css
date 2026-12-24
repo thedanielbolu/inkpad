@@ -28,8 +28,18 @@ html[data-touch] button { touch-action: manipulation; }
 /* Small to look at, big to touch. */
 html[data-touch] .pv-handle { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-width: 2px; border-radius: 50%; }
 html[data-touch] .pv-handle::after { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
-/* On a small item the middle handles would cover it, leaving nothing to drag. */
-html[data-touch] .obj-compact > .pv-handle:is([data-handle='n'], [data-handle='e'], [data-handle='s'], [data-handle='w']) { display: none; }
+/*
+ * On a small item the handles would leave nothing to drag. The middle ones go, and the rest reach outward.
+ * On a very small one, such as a check mark, they stand outside it. The viewer sets the class, and --ox and --oy
+ * for the way each handle points: -1 is left or up, 1 is right or down.
+ */
+html[data-touch] :is(.obj-compact, .obj-tiny) > .pv-handle:not(.pv-handle-point):is([data-handle='n'], [data-handle='e'], [data-handle='s'], [data-handle='w']) { display: none; }
+html[data-touch] .obj-compact > .pv-handle::after { transform: translate(calc(var(--ox) * 10px), calc(var(--oy) * 10px)); }
+html[data-touch] .obj-tiny > .pv-handle { transform: translate(calc(var(--ox) * 14px), calc(var(--oy) * 14px)); }
+html[data-touch] .obj-tiny > .pv-handle::after { inset: -10px; transform: translate(calc(var(--ox) * 10px), calc(var(--oy) * 10px)); }
+html[data-touch] .obj-tiny.selected { outline-offset: 13px; }
+/* While a tool is on, only the visible part counts, so the next mark can go right beside the last one. */
+html[data-touch] .viewer:not([data-tool='select']) .pv-handle::after { inset: 0; transform: none; }
 
 /* ------------------------------------------------------------------ selection bar */
 .touch-bar { position: absolute; z-index: 12; display: flex; padding: 3px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }

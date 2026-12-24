@@ -475,7 +475,9 @@ export class SelectionBar {
     const a = viewer.pageToClient(pv, box.rect.x, box.rect.y);
     const b = viewer.pageToClient(pv, box.rect.x + box.rect.w, box.rect.y + box.rect.h);
     const top = Math.min(a.y, b.y) - s.top, bottom = Math.max(a.y, b.y) - s.top;
-    const w = el.offsetWidth, hgt = el.offsetHeight, gap = 18, edge = 64;
+    const w = el.offsetWidth, hgt = el.offsetHeight, edge = 64;
+    // The handles of a very small item stand further out.
+    const gap = Math.min(bottom - top, Math.abs(b.x - a.x)) < 44 ? 32 : 18;
     if (bottom < 0 || top > s.height) {
       el.hidden = true;
       return;

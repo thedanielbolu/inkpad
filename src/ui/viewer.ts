@@ -522,14 +522,22 @@ export class Viewer extends Emitter<ViewerEvents> {
   }
 
   private addHandles(el: HTMLElement, o: Obj, type: ObjectType, s: number) {
-    if (type.handles) {
-      for (const hd of type.handles(o)) {
-        el.append(h('div', { class: 'pv-handle pv-handle-point', dataset: { handle: hd.id }, style: `left:${(hd.x - o.x) * s}px;top:${(hd.y - o.y) * s}px;cursor:${hd.cursor || 'move'}` }));
+    const own = type.handles?.(o);
+    if (!own && (type.resizable === false || type.autoSize)) return;
+    // Touch screens give handles more room, and on a small item they would leave nothing to drag. So say which
+    // way each one points from the middle, and when neighbours are close together: touch.css moves them outward.
+    const out = (fx: number, fy: number) => `--ox:${clamp(fx * 2 - 1, -1, 1)};--oy:${clamp(fy * 2 - 1, -1, 1)}`;
+    const spots = own ?? [{ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y }, { x: o.x, y: o.y + o.h }];
+    let gap = Infinity;
+    for (const a of spots) for (const b of spots) if (a !== b) gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y) * s);
+    if (gap < 90) el.classList.add(gap < 44 ? 'obj-tiny' : 'obj-compact');
+    if (own) {
+      for (const hd of own) {
+        const dir = out(o.w > 2 ? (hd.x - o.x) / o.w : 0.5, o.h > 2 ? (hd.y - o.y) / o.h : 0.5);
+        el.append(h('div', { class: 'pv-handle pv-handle-point', dataset: { handle: hd.id }, style: `left:${(hd.x - o.x) * s}px;top:${(hd.y - o.y) * s}px;cursor:${hd.cursor || 'move'};${dir}` }));
       }
       return;
     }
-    if (type.resizable === false || type.autoSize) return;
-    if (Math.min(o.w, o.h) * s < 90) el.classList.add('obj-compact');
     const pos: [string, number, number, string][] = [
       ['nw', 0, 0, 'nwse-resize'], ['n', 0.5, 0, 'ns-resize'], ['ne', 1, 0, 'nesw-resize'], ['e', 1, 0.5, 'ew-resize'],
       ['se', 1, 1, 'nwse-resize'], ['s', 0.5, 1, 'ns-resize'], ['sw', 0, 1, 'nesw-resize'], ['w', 0, 0.5, 'ew-resize'],
@@ -537,7 +545,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     for (const [id, fx, fy, cursor] of pos) {
       if (type.resizable === 'aspect' && fx === 0.5) continue;
       if (type.resizable === 'aspect' && fy === 0.5) continue;
-      el.append(h('div', { class: 'pv-handle', dataset: { handle: id }, style: `left:${fx * 100}%;top:${fy * 100}%;cursor:${cursor}` }));
+      el.append(h('div', { class: 'pv-handle', dataset: { handle: id }, style: `left:${fx * 100}%;top:${fy * 100}%;cursor:${cursor};${out(fx, fy)}` }));
     }
   }
 
@@ -792,6 +800,16 @@ export class Viewer extends Emitter<ViewerEvents> {
     return null;
   }
 
+  /** A fingertip covers more than a point: when it just misses an item, look a little way around it. */
+  private hitNear(page: Page, x: number, y: number): Obj | null {
+    let hit = this.hitTest(page, x, y);
+    for (let i = 0; !hit && i < 16; i++) {
+      const r = (i < 8 ? 6 : 12) / this.scale, a = (i * Math.PI) / 4;
+      hit = this.hitTest(page, x + Math.cos(a) * r, y + Math.sin(a) * r);
+    }
+    return hit;
+  }
+
   private onHover(e: PointerEvent) {
     if (this.dragging || e.buttons || e.pointerType === 'touch') return;
     const tool = this.app.tool();
@@ -814,7 +832,8 @@ export class Viewer extends Emitter<ViewerEvents> {
     const store = this.app.store;
     const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
     const objEl = target.closest('.obj') as HTMLElement | null;
-    const hit = objEl ? store.obj(objEl.dataset.id!) || null : this.hitTest(pv.page, x, y);
+    const near = ev.pointerType === 'touch' && this.app.tool()?.id === 'select';
+    const hit = objEl ? store.obj(objEl.dataset.id!) || null : near ? this.hitNear(pv.page, x, y) : this.hitTest(pv.page, x, y);
     const handle = (hit && (target.closest('[data-handle]') as HTMLElement | null)?.dataset.handle) || null;
     const at: PressTarget = { pv, x, y, hit, handle, objEl };
     if (!this.touch.pointerDown(ev, at)) this.press(ev, at);
@@ -953,7 +972,16 @@ export class Viewer extends Emitter<ViewerEvents> {
     const before = store.checkpoint();
     const orig = structuredClone(o);
     const from: Rect = { x: o.x, y: o.y, w: o.w, h: o.h };
-    this.trackDrag(pv, ev, (x, y, e) => {
+    // A finger can land well beside the handle. Go by how far it moves, or the item would jump to it.
+    const off = { x: 0, y: 0 };
+    if (isDirect(ev)) {
+      const p = this.clientToPage(pv, ev.clientX, ev.clientY);
+      const at = type?.handles?.(o).find((hd) => hd.id === handle);
+      off.x = p.x - (at?.x ?? (handle.includes('w') ? o.x : handle.includes('e') ? o.x + o.w : p.x));
+      off.y = p.y - (at?.y ?? (handle.includes('n') ? o.y : handle.includes('s') ? o.y + o.h : p.y));
+    }
+    this.trackDrag(pv, ev, (px, py, e) => {
+      const x = px - off.x, y = py - off.y;
       if (type?.onHandleDrag) {
         type.onHandleDrag(o, handle, x, y, e);
       } else {
@@ -1024,7 +1052,8 @@ export class Viewer extends Emitter<ViewerEvents> {
     const store = this.app.store;
     const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
     const objEl = target.closest('.obj') as HTMLElement | null;
-    const hit = objEl ? store.obj(objEl.dataset.id!) : this.hitTest(pv.page, x, y);
+    const near = held && this.app.tool()?.id === 'select';
+    const hit = objEl ? store.obj(objEl.dataset.id!) : near ? this.hitNear(pv.page, x, y) : this.hitTest(pv.page, x, y);
     if (hit) {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
       contextMenu(e.clientX, e.clientY, this.objectItems(hit));
