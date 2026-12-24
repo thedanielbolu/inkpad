@@ -70,7 +70,6 @@ export interface ToastOptions {
 }
 /** Show a transient message. Returns a function that closes it. */
 export function toast(message: string, opts: ToastOptions = {}): () => void {
-  message = touchText(message);
   if (!toastHost) {
     toastHost = h('div', { class: 'ui-toasts', role: 'status', 'aria-live': 'polite' });
     document.body.append(toastHost);

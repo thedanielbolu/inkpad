@@ -20,9 +20,10 @@ src/
     util.ts            uid, clamp, parsePageRanges, bytes/dataURL helpers...
   ui/
     viewer.ts          Page viewer: rendering, layers, objects, selection, handles, tool dispatch
+    touch.ts           Finger and stylus gestures, long press, and the bar beside a selection
     shell.ts           Toolbar, tool strip, sidebars, properties panel, status bar, shortcuts, drag & drop
   features/<id>/       One folder per feature (index.ts default-exports a Feature)
-  styles/app.css       Global styles and design tokens
+  styles/              app.css (global styles and design tokens), mercury.css (Mac look), touch.css (touch screens)
 electron/              main.cjs (menus, dialogs, file associations), preload.cjs (bridge), dev.mjs
 ```
 
@@ -95,6 +96,18 @@ Rules:
 7. Long work (> ~300 ms) shows `app.ui.progress(...)` and yields (`await nextFrame()`) so the UI stays responsive.
 8. Use icons from `lucide-static` (SVG strings), e.g. `import { Stamp } from 'lucide-static'`.
 
+## Touch and stylus
+
+`src/ui/touch.ts` works out what a finger means before the viewer sees it. One finger scrolls or uses the active
+tool, two fingers scroll and zoom, and a stylus draws at once while fingers scroll. Mouse input skips it.
+
+* A tool's `pointerDown` can run a moment after the finger lands, or only as it lifts. `e.drag` and listeners for the
+  next `pointerup` still work.
+* A long press arrives as `contextmenu`. Don't hide an action behind hover, a key or a right-click alone.
+* `html[data-touch]` is set on touch screens. Use it to make targets about 44 px.
+* `Tool.hint` is reworded for touch by itself, and `touchHint` replaces it. Wrap a toast that says "click" or names a
+  key in `touchText()` from `core/ui`. Set `freehand` on tools that draw strokes.
+
 ## Key APIs (read the source for details; it is documented)
 
 **app** (`src/core/app.ts`): `store`, `viewer`, `shell`, `registry`, `platform`, `settings`, `ui`;
@@ -113,7 +126,8 @@ Rules:
 **viewer** (`src/ui/viewer.ts`): `scale`, `currentPageId`, `currentPageIndex()`, `goToPage(idOrIndex, {y})`,
 `revealRect(pageId, rect)`, `flash`, `setZoom`, `zoomBy`, `pageView(id)`, `clientToPage`, `pageToClient`, `pageAt`,
 `refreshObjects(pageId)`, `refreshObject(id)`, `refreshLayers(pageId?)`, `rerender(pageIds?)`, `textSelectionRects()`,
-`setEditor({commit})` / `commitEdits()`, `trackDrag`. Events: `page`, `scale`, `rendered`, `layout`.
+`setEditor({commit})` / `commitEdits()`, `trackDrag`, `zoomAt(scale, x, y)`. Events: `page`, `scale`, `rendered`,
+`layout`, `gesture` (true while a drag or pinch is in progress).
 A `PageView` has `el`, `inner`, `canvas`, `textLayer`, `objLayer`, `layers` (Map of feature layer elements), `page`, `scale`.
 
 **shell** (`src/ui/shell.ts`): `showLeft(panelId)`, `showRight(tabId)`, `setHome(el)`, `setPageSelectionProvider(fn)`,

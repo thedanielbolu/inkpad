@@ -38,8 +38,9 @@ export function initTouch() {
   const root = document.documentElement;
   const mark = () => root.setAttribute('data-touch', '');
   if (window.matchMedia?.('(pointer: coarse)').matches) mark();
-  // Laptops with a touch screen switch over at the first touch.
-  document.addEventListener('pointerdown', (e) => isDirect(e) && mark(), true);
+  // Laptops with a touch screen switch over at the first touch, once it is over: buttons that grow under
+  // the finger would make it miss.
+  document.addEventListener('pointerup', (e) => isDirect(e) && setTimeout(mark, 350), true);
 
   // Safari on iOS zooms the whole page when a field with small text gets focus. This stops that;
   // people can still pinch to zoom. Other browsers would honour it for pinching, so leave them alone.
@@ -113,6 +114,8 @@ interface Press {
 }
 
 interface Pinch {
+  /** The two fingers, by touch identifier. A third one is ignored. */
+  ids: [number, number];
   x: number;
   y: number;
   dist: number;
@@ -141,6 +144,8 @@ export class TouchInput {
   /** The press was handled as a tap or drag, so no synthetic mouse events should follow. */
   private handled = false;
   private textFrom: { node: Node; offset: number } | null = null;
+  /** What made the latest press: a finger ('touch'), a stylus ('pen') or, when empty, a mouse. */
+  private dragBy = '';
   private lastTap = { t: -Infinity, x: 0, y: 0 };
   /** Once a stylus has drawn, fingers scroll instead of drawing, until a tool is picked again. */
   private fingerScrolls = false;
@@ -159,7 +164,13 @@ export class TouchInput {
     document.addEventListener('pointermove', (e) => this.pointerMove(e), true);
     document.addEventListener('pointerup', (e) => this.pointerUp(e), true);
     document.addEventListener('pointercancel', (e) => this.pointerCancel(e), true);
-    el.addEventListener('contextmenu', () => (this.press = null), true);
+    el.addEventListener('contextmenu', (e) => {
+      // A stylus resting at the start of a stroke, or a finger on a handle, is not asking for a menu.
+      if (this.press?.started || (viewer.isDragging && this.dragBy)) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else this.press = null;
+    }, true);
     app.on('tool', () => (this.fingerScrolls = false));
   }
 
@@ -187,10 +198,23 @@ export class TouchInput {
 
   /** Returns true when the press is taken care of here. */
   pointerDown(ev: PointerEvent, at: PressTarget | null): boolean {
-    if (!isDirect(ev)) return false;
-    if (this.press || this.pinch || this.viewer.isDragging) return true; // an extra finger, or a resting palm
-    this.follow(ev.target);
     const { app, viewer } = this;
+    const by = ev.pointerType;
+    if (!isDirect(ev)) {
+      this.dragBy = '';
+      return false;
+    }
+    if (ev.isPrimary) {
+      // The first finger down, or a new stylus press: the one before is over, even if its end got lost.
+      if (this.press?.ev.pointerType === by) this.press = null;
+      if (viewer.isDragging && this.dragBy === by) viewer.endDrag();
+      if (this.pinch) this.endPinch(by === 'pen');
+      // A palm often lands just before the stylus. The stylus wins unless a finger is already drawing.
+      if (by === 'pen' && !this.press?.started) this.press = null;
+    }
+    if (this.press || this.pinch || viewer.isDragging) return true; // an extra finger, or a resting palm
+    this.dragBy = by;
+    this.follow(ev.target);
     const tool = app.tool();
     const drawing = !!tool?.pointerDown && tool.id !== 'select' && tool.id !== 'hand';
     this.handled = false;
@@ -260,17 +284,25 @@ export class TouchInput {
   private pointerUp(e: PointerEvent) {
     const p = this.press;
     if (!p || e.pointerId !== p.ev.pointerId) return;
-    if (!p.started) this.tap(p);
+    this.press = null;
+    this.textFrom = null;
+    if (p.started || !this.tap(p)) return;
+    // The tool only heard about the press just now, so listeners it added on the window missed this event.
+    // Send it round again: to them it is an ordinary press and release.
+    e.stopImmediatePropagation();
+    // Selecting an item redraws it, and an event sent to an element that has left the page goes nowhere.
+    const to = (e.target as Node).isConnected ? e.target! : this.viewer.el;
+    to.dispatchEvent(new PointerEvent('pointerup', e));
+  }
+
+  private pointerCancel(e: PointerEvent) {
+    if (e.pointerId !== this.press?.ev.pointerId) return;
     this.press = null;
     this.textFrom = null;
   }
 
-  private pointerCancel(e: PointerEvent) {
-    if (this.press && e.pointerId === this.press.ev.pointerId) this.press = null;
-    this.textFrom = null;
-  }
-
-  private tap(p: Press) {
+  /** Returns true when the tap was passed on to the viewer. */
+  private tap(p: Press): boolean {
     const { app, viewer } = this;
     const tool = app.tool();
     const now = performance.now();
@@ -280,19 +312,20 @@ export class TouchInput {
     if (!p.at) {
       viewer.commitEdits();
       app.store.clearSelection();
-      return;
+      return false;
     }
     // With the stylus drawing, a finger tap must not leave a dot.
-    if (p.kind === 'tap' && tool?.freehand) return;
+    if (p.kind === 'tap' && tool?.freehand) return false;
     // A tap can't select text. On a mark it selects the mark, elsewhere it does nothing.
-    if (tool?.textSelect && !p.at.hit) return;
+    if (tool?.textSelect && !p.at.hit) return false;
     this.handled = true;
     if (twice && !p.at.hit && (tool?.id === 'select' || tool?.id === 'hand')) {
       if (viewer.zoomMode === 'custom') viewer.setZoom('fit-width');
       else viewer.zoomAt(viewer.scale * 2, x, y);
-      return;
+      return false;
     }
     viewer.press(p.ev, p.at);
+    return true;
   }
 
   // ---------------------------------------------------------------- text under a finger
@@ -309,6 +342,12 @@ export class TouchInput {
   }
 
   // ---------------------------------------------------------------- pinch and scrolling
+
+  /** The pinching fingers, or null once either has lifted. */
+  private pair(e: TouchEvent): [Touch, Touch] | null {
+    const [a, b] = this.pinch!.ids.map((id) => Array.from(e.touches).find((t) => t.identifier === id));
+    return a && b ? [a, b] : null;
+  }
 
   private fingers(e: TouchEvent) {
     return Array.from(e.touches).filter((t) => (t as any).touchType !== 'stylus' && this.viewer.el.contains(t.target as Node));
@@ -327,7 +366,7 @@ export class TouchInput {
     const r = pagesEl.getBoundingClientRect();
     pagesEl.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
     pagesEl.style.willChange = 'transform';
-    this.pinch = { x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0 };
+    this.pinch = { ids: [a.identifier, b.identifier], x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0 };
     this.viewer.emit('gesture', true);
   }
 
@@ -335,8 +374,9 @@ export class TouchInput {
     const p = this.pinch;
     if (p) {
       if (e.cancelable) e.preventDefault();
-      const [a, b] = this.fingers(e);
-      if (!b) return;
+      const pair = this.pair(e);
+      if (!pair) return;
+      const [a, b] = pair;
       const k = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.dist;
       p.k = clamp(k, 0.1 / p.scale, 8 / p.scale);
       p.tx = (a.clientX + b.clientX) / 2 - p.x;
@@ -348,19 +388,21 @@ export class TouchInput {
   }
 
   private touchEnd(e: TouchEvent) {
-    if (this.pinch && this.fingers(e).length < 2) this.endPinch();
+    if (this.pinch && !this.pair(e)) this.endPinch();
     if (this.handled && e.cancelable) e.preventDefault();
     if (!e.touches.length) this.claimed = this.handled = false;
   }
 
-  private endPinch() {
+  /** `cancel` puts the page back as it was before the pinch. */
+  private endPinch(cancel = false) {
     const p = this.pinch!;
     this.pinch = null;
     const { viewer } = this;
     const { style } = viewer.pagesEl;
     style.transform = style.transformOrigin = style.willChange = '';
     // A steady two-finger drag is a scroll: keep the zoom exactly as it was.
-    if (Math.abs(p.k - 1) < 0.04) viewer.el.scrollBy({ left: -p.tx, top: -p.ty, behavior: 'instant' as ScrollBehavior });
+    if (cancel) p.tx = p.ty = 0;
+    if (cancel || Math.abs(p.k - 1) < 0.04) viewer.el.scrollBy({ left: -p.tx, top: -p.ty, behavior: 'instant' as ScrollBehavior });
     else viewer.zoomAt(p.scale * p.k, p.x, p.y, p.x + p.tx, p.y + p.ty);
     viewer.emit('gesture', false);
   }
@@ -392,6 +434,8 @@ export class SelectionBar {
     app.on('view', update);
     app.on('tool', update);
     viewer.el.addEventListener('scroll', update, { passive: true });
+    // A laptop's first touch may have selected something just before touch mode came on.
+    new MutationObserver(update).observe(document.documentElement, { attributeFilter: ['data-touch'] });
   }
 
   private update() {

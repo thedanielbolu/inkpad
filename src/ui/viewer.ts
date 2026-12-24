@@ -86,6 +86,7 @@ export class Viewer extends Emitter<ViewerEvents> {
   private lastDown: { id: string; t: number; x: number; y: number } | null = null;
   private dragging = false;
   private dragMove: ((ev: PointerEvent) => void) | null = null;
+  private dragEnd: (() => void) | null = null;
   /** How far the view is scrolled past the top of the current page, to keep the place when things move. */
   private pageOffset = 0;
   /** Scale the pages were last laid out at. */
@@ -733,12 +734,15 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.dragging = true;
     this.emit('gesture', true);
     const id = start.pointerId;
+    let last = start;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
+      last = ev;
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       onMove(p.x, p.y, ev);
     };
     this.dragMove = move;
+    this.dragEnd = () => up(last);
     // A finger's events stay with the element it landed on. Redrawing can remove that element mid-drag, so
     // send them to the viewer instead.
     if (isDirect(start)) {
@@ -754,7 +758,7 @@ export class Viewer extends Emitter<ViewerEvents> {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       this.dragging = false;
-      this.dragMove = null;
+      this.dragMove = this.dragEnd = null;
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       onUp?.(p.x, p.y, ev);
       this.emit('gesture', false);
@@ -771,6 +775,11 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** Feed a held-back move to the drag in progress (see TouchInput). */
   replayDrag(ev: PointerEvent) {
     this.dragMove?.(ev);
+  }
+
+  /** Finish a drag whose last event never came (the app was switched, or the screen locked). */
+  endDrag() {
+    this.dragEnd?.();
   }
 
   private hitTest(page: Page, x: number, y: number): Obj | null {

@@ -27,12 +27,12 @@ describe('TouchInput', () => {
   const at = (hit: any = null, handle: string | null = null): any => ({ pv: {}, x: 1, y: 1, hit, handle, objEl: null });
   const pointer = (type: string, x: number, y: number, o: any = {}): any => {
     const e: any = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
-    Object.defineProperties(e, { pointerId: { value: o.id ?? 1 }, pointerType: { value: o.kind ?? 'touch' }, timeStamp: { value: o.t ?? 0 } });
+    Object.defineProperties(e, { pointerId: { value: o.id ?? 1 }, pointerType: { value: o.kind ?? 'touch' }, isPrimary: { value: o.primary ?? true }, timeStamp: { value: o.t ?? 0 } });
     return e;
   };
-  const fingers = (type: string, points: [number, number][]) => {
+  const fingers = (type: string, points: [number, number, number?][]) => {
     const e: any = new Event(type, { bubbles: true, cancelable: true });
-    e.touches = points.map(([clientX, clientY]) => ({ clientX, clientY, target: el }));
+    e.touches = points.map(([clientX, clientY, id], i) => ({ identifier: id ?? i, clientX, clientY, target: el }));
     el.dispatchEvent(e);
     return e;
   };
@@ -46,7 +46,7 @@ describe('TouchInput', () => {
     el.scrollBy = vi.fn() as any;
     tool = { id: 'draw-pen', freehand: true, pointerDown: () => true };
     selection = [];
-    viewer = { el, pagesEl, scale: 1, zoomMode: 'fit-width', isDragging: false, press: vi.fn(), replayDrag: vi.fn(), emit: vi.fn(), zoomAt: vi.fn(), setZoom: vi.fn(), commitEdits: vi.fn(), isTextTarget: () => false, isTextNode: () => false };
+    viewer = { el, pagesEl, scale: 1, zoomMode: 'fit-width', isDragging: false, press: vi.fn(), replayDrag: vi.fn(), endDrag: vi.fn(), emit: vi.fn(), zoomAt: vi.fn(), setZoom: vi.fn(), commitEdits: vi.fn(), isTextTarget: () => false, isTextNode: () => false };
     onTool = () => {};
     touch = new TouchInput({ on: (_: string, fn: () => void) => (onTool = fn), tool: () => tool, store: { get selection() { return selection; }, clearSelection: vi.fn() } } as any, viewer);
   });
@@ -118,6 +118,63 @@ describe('TouchInput', () => {
     onTool();
     touch.pointerDown(pointer('pointerdown', 50, 50, { id: 4 }), at());
     document.dispatchEvent(pointer('pointermove', 50, 120, { id: 4, t: 100 }));
+    expect(viewer.press).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets tools that wait for the release hear a tap, even when the tap redraws the item', () => {
+    tool = { id: 'select' };
+    const item = document.createElement('div');
+    el.append(item);
+    const heard: string[] = [];
+    const up = (e: Event) => heard.push((e as PointerEvent).pointerType);
+    viewer.press = vi.fn(() => {
+      item.remove();
+      window.addEventListener('pointerup', up, true);
+    });
+    touch.pointerDown(pointer('pointerdown', 10, 10), at({ id: 'a' }));
+    item.dispatchEvent(pointer('pointerup', 10, 10));
+    window.removeEventListener('pointerup', up, true);
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveLength(1);
+  });
+
+  it('lets the stylus take over from a palm that landed first', () => {
+    touch.pointerDown(pointer('pointerdown', 200, 200), at());
+    const pen = pointer('pointerdown', 10, 10, { kind: 'pen', id: 9 });
+    touch.pointerDown(pen, at());
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+    expect(viewer.press.mock.calls[0][0]).toBe(pen);
+    document.dispatchEvent(pointer('pointerup', 200, 200)); // the palm lifts
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open a menu while a stroke is being drawn', () => {
+    const menu = vi.fn();
+    el.addEventListener('contextmenu', menu);
+    touch.pointerDown(pointer('pointerdown', 10, 10, { kind: 'pen' }), at());
+    viewer.pagesEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(menu).not.toHaveBeenCalled();
+    document.dispatchEvent(pointer('pointerup', 10, 10, { kind: 'pen' }));
+    viewer.pagesEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(menu).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps following the same two fingers when a third one lands', () => {
+    fingers('touchstart', [[100, 100, 5], [200, 100, 6]]);
+    fingers('touchmove', [[150, 400, 4], [50, 100, 5], [250, 100, 6]]);
+    expect(viewer.pagesEl.style.transform).toContain('scale(2)');
+    fingers('touchend', [[150, 400, 4], [250, 100, 6]]);
+    expect(viewer.zoomAt).toHaveBeenCalledWith(2, 150, 100, 150, 100);
+  });
+
+  it('starts afresh when the end of the last gesture got lost', () => {
+    touch.pointerDown(pointer('pointerdown', 10, 10), at());
+    document.dispatchEvent(pointer('pointermove', 60, 10, { t: 100 }));
+    viewer.isDragging = true;
+    viewer.endDrag = vi.fn(() => (viewer.isDragging = false));
+    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 2 }), at());
+    document.dispatchEvent(pointer('pointermove', 50, 120, { id: 2, t: 100 }));
+    expect(viewer.endDrag).toHaveBeenCalledTimes(1);
     expect(viewer.press).toHaveBeenCalledTimes(2);
   });
 
