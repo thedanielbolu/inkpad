@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('inkpadDesktop', {
   openInNewWindow: (files) => ipcRenderer.invoke('window:new', files),
   addRecent: (p) => ipcRenderer.send('recent:add', p),
   getRecent: () => ipcRenderer.invoke('recent:get'),
+  clearRecent: () => ipcRenderer.invoke('recent:clear'),
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   reveal: (p) => ipcRenderer.invoke('shell:reveal', p),
   ready: () => ipcRenderer.send('renderer:ready'),

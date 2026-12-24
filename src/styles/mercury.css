@@ -85,7 +85,7 @@
   --font: var(--font-sans);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-ui='mercury'] {
+  :root[data-ui='mercury']:not([data-theme='light']) {
     /* Dark glass has no shadow: its top and bottom edges catch the light. */
     --shadow-glass: inset 0 0.5px 0 rgba(255, 255, 255, 0.1), inset 0 -0.5px 0 rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 -1px 0 rgba(255, 255, 255, 0.09), inset 0 3px 4px -1px rgba(255, 255, 255, 0.04), inset 0 -3px 4px -1px rgba(255, 255, 255, 0.04);
     --shadow-lift: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 24px 60px rgba(0, 0, 0, 0.6);
@@ -145,6 +145,11 @@
 .app[data-ui='mercury'] .side { background: none; border: 0; }
 .app[data-ui='mercury'] .side-left { width: auto; flex: 1; }
 .app[data-ui='mercury'] .side-right { width: 296px; background: var(--card); border-radius: var(--radius-card); overflow: hidden; }
+/* Leave room for the floating toolbars, even at the Mac window's minimum width. */
+@media (max-width: 1024px) {
+  .app[data-ui='mercury'] .side-right { position: static; box-shadow: none; }
+  .app[data-ui='mercury'] .main:has(> .side-right:not([hidden])) .m-leftcard { display: none; }
+}
 .app[data-ui='mercury'] .side-tabs { border: 0; padding: 10px 12px 2px; gap: 2px; }
 .app[data-ui='mercury'] .side-tab { border-radius: var(--radius-pill); padding: 6px 10px; font: 600 13px/16px var(--font-sans); color: var(--caption); }
 .app[data-ui='mercury'] .side-tab:hover { color: var(--label); }

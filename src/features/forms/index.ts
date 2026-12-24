@@ -79,6 +79,13 @@ const feature: Feature = {
   id: 'forms',
   install(app) {
     const forms = new FormsController(app);
+    app.formRecovery = {
+      capture: src => forms.capture(src),
+      restore(src, values) {
+        forms.apply(src, values);
+        forms.refresh([src.id]);
+      },
+    };
 
     // ---------------------------------------------------------------- filling
     app.registerPageLayer(forms.layer);

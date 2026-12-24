@@ -126,8 +126,7 @@ function makeTool(kind: MarkupKind, icon: string, shortcut: string | undefined, 
       if (app.store.isOpen && markSelection(app, kind)) app.ui.toast(`${KIND_LABEL[kind]} added`, { ms: 1500 });
     },
     pointerDown(e) {
-      const target = e.ev.target as HTMLElement | null;
-      const onText = !!target && e.pv.textLayer.contains(target) && target !== e.pv.textLayer && !target.classList.contains('endOfContent');
+      const onText = e.app.viewer.isTextTarget(e.pv, e.ev.target);
       if (!onText && kind === 'highlight' && !e.hit) {
         areaHighlight(e, kind);
         return true;

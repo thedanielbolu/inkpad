@@ -163,6 +163,8 @@ export interface Panel {
 /** A main-area view (the page viewer is 'pages'; Organize and Compare add their own). */
 export interface View {
   id: string;
+  /** Hide both sidebars while this view is shown (e.g. side-by-side Compare). */
+  wide?: boolean;
   mount(el: HTMLElement, app: App): void;
   show?(): void;
   hide?(): void;
@@ -175,6 +177,8 @@ export interface PageLayer {
   z: number;
   /** When false the layer element ignores the pointer (default false). */
   interactive?: boolean;
+  /** Include this layer's text in the selection used by markup and redaction tools. */
+  selectableText?: boolean;
   /** Called when the page view becomes visible or the scale changes. Fill/refresh `el`. */
   render(el: HTMLElement, pv: PageView, app: App): void | Promise<void>;
   /** Called when the page view is torn down. */

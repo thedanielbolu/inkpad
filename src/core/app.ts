@@ -9,7 +9,7 @@ import { createPlatform } from './platform';
 import type { Command, ExportHookEntry, Importer, Mode, ObjectType, PageLayer, Panel, TextProvider, Tool, View } from './registry';
 import { Registry } from './registry';
 import { Store } from './store';
-import type { Obj, OpenedFile, Page, Source, TextItem } from './types';
+import type { FieldValue, Obj, OpenedFile, Page, Source, TextItem } from './types';
 import * as ui from './ui';
 import { looksLikePdf, stripExt, uid } from './util';
 import type { Viewer } from '../ui/viewer';
@@ -20,7 +20,9 @@ export interface AppEvents {
   mode: string;
   view: string;
   ready: void;
-  saved: { name: string; path?: string };
+  saved: { name: string; path?: string; bytes: Uint8Array };
+  /** Unsaved edits that live outside DocState. Never put passwords in the event. */
+  externalChange: 'form' | 'security';
   settings: { key: string; value: any };
   registry: void;
 }
@@ -28,29 +30,56 @@ export interface AppEvents {
 /** Persistent preferences (localStorage). */
 export class Settings {
   private data: Record<string, any> = {};
+  private pending = new Set<string>();
   constructor(private onChange: (key: string, value: any) => void) {
+    this.read();
+    window.addEventListener('storage', e => {
+      if (e.key !== 'inkpad:settings' && e.key !== null) return;
+      const old = this.data;
+      this.read();
+      for (const key of new Set([...Object.keys(old), ...Object.keys(this.data)])) {
+        if (JSON.stringify(old[key]) !== JSON.stringify(this.data[key])) onChange(key, this.data[key]);
+      }
+    });
+  }
+  private read() {
     try {
-      this.data = JSON.parse(localStorage.getItem('inkpad:settings') || '{}');
+      const parsed = JSON.parse(localStorage.getItem('inkpad:settings') || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      // Merge other windows' changes without losing edits that failed to persist here.
+      for (const key of this.pending) {
+        if (Object.hasOwn(this.data, key)) parsed[key] = this.data[key];
+        else delete parsed[key];
+      }
+      this.data = parsed;
     } catch {
-      this.data = {};
+      /* storage unavailable: retain session preferences */
     }
   }
   get<T = any>(key: string, fallback: T): T {
     return key in this.data ? (this.data[key] as T) : fallback;
   }
   set(key: string, value: any) {
+    // Merge with other windows' changes, including deletions of private data.
+    this.read();
     if (value === undefined) delete this.data[key];
     else this.data[key] = value;
     try {
       localStorage.setItem('inkpad:settings', JSON.stringify(this.data));
+      this.pending.clear();
     } catch {
-      /* storage full or unavailable */
+      this.pending.add(key);
     }
     this.onChange(key, value);
   }
 }
 
 export class App extends Emitter<AppEvents> {
+  /** PDF widget values live outside the undoable page model. Only Forms knows which are safe to keep. */
+  formRecovery?: {
+    capture(src: Source): FieldValue[];
+    restore(src: Source, values: FieldValue[]): void;
+  };
   readonly store = new Store();
   readonly registry = new Registry();
   readonly platform = createPlatform();
@@ -419,7 +448,7 @@ export class App extends Emitter<AppEvents> {
       if (r.handle) this.store.fileHandle = r.handle;
       this.store.markSaved();
       this.store.emit('change', { meta: true });
-      this.emit('saved', { name: r.name, path: r.path });
+      this.emit('saved', { name: r.name, path: r.path, bytes: res.bytes });
       ui.toast(this.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
       return true;
     } catch (err) {

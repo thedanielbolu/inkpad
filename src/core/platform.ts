@@ -52,6 +52,7 @@ export interface Platform {
   openInNewWindow(files: OpenedFile[]): Promise<boolean>;
   addRecent(path: string): void;
   getRecent(): Promise<RecentFile[]>;
+  clearRecent(): Promise<void>;
   /** Read a file by path (desktop recents). */
   readPath(path: string): Promise<OpenedFile | null>;
   openExternal(url: string): void;
@@ -122,6 +123,9 @@ class DesktopPlatform implements Platform {
   }
   async getRecent() {
     return (await this.api.getRecent()) || [];
+  }
+  async clearRecent() {
+    await this.api.clearRecent();
   }
   async readPath(path: string) {
     const f = await this.api.readPath(path);
@@ -307,6 +311,7 @@ class WebPlatform implements Platform {
   async getRecent() {
     return [];
   }
+  async clearRecent() {}
   async readPath() {
     return null;
   }

@@ -11,6 +11,11 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 export type Rot = 0 | 90 | 180 | 270;
 
+export interface FieldValue {
+  id: string;
+  value: string | string[] | boolean;
+}
+
 /** An immutable input file. Pages reference sources; sources are never modified. */
 export interface Source {
   id: string;

@@ -144,14 +144,14 @@ export function getPdfTextItems(src: Source, index: number): Promise<TextItem[]>
         const style = (tc.styles as any)[it.fontName] || {};
         const ascent = typeof style.ascent === 'number' && style.ascent > 0 ? style.ascent : style.descent ? 1 + style.descent : 0.8;
         const w = Math.abs(it.width) * vp.scale;
-        // Top-left of the glyph box for horizontal text; rotated text keeps the baseline anchor.
-        const x = angle === 0 ? tx[4] : tx[4] - fontHeight * ascent * Math.sin(angle);
-        const y = angle === 0 ? tx[5] - fontHeight * ascent : tx[5] - fontHeight * ascent * Math.cos(angle);
+        // Top-left of the glyph box. In display space, up is (sin θ, -cos θ).
+        const x = tx[4] + fontHeight * ascent * Math.sin(angle);
+        const y = tx[5] - fontHeight * ascent * Math.cos(angle);
         out.push({
           str: it.str,
           x,
           y,
-          w: angle === 0 ? w : w,
+          w,
           h: fontHeight,
           fontSize: fontHeight,
           fontFamily: style.fontFamily,

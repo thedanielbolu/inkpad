@@ -30,6 +30,8 @@ export class Store extends Emitter<StoreEvents> {
   sources = new Map<string, Source>();
   /** The source opened as "the document" (its metadata, forms and outline are preserved on save). */
   primarySourceId: string | null = null;
+  /** Recovery may need an earlier source to rebuild edits. Security still belongs to the opened file. */
+  recoveryBaseId: string | null = null;
   state: DocState = emptyState();
   assets = new Map<string, Asset>();
 
@@ -59,6 +61,7 @@ export class Store extends Emitter<StoreEvents> {
     for (const s of this.sources.values()) s.pdf.loadingTask.destroy().catch(() => {});
     this.sources.clear();
     this.primarySourceId = null;
+    this.recoveryBaseId = null;
     this.state = emptyState();
     this.fileName = '';
     this.filePath = null;

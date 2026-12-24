@@ -79,8 +79,8 @@ describe('navigate: match to rect mapping', () => {
   });
 
   it('bounds rotated text with an axis-aligned rect', () => {
-    // Text running downwards (90°); core places x one ascent left of the baseline.
-    const it90 = item('ABCD', 100 - 8, 200, 40, { angle: Math.PI / 2 });
+    // Text running downwards (90°) starts one ascent to the right of the baseline.
+    const it90 = item('ABCD', 100 + 8, 200, 40, { angle: Math.PI / 2 });
     const r = itemSubRect(it90, 0, 4);
     close(r.y, 200);
     close(r.h, 40);

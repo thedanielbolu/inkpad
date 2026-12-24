@@ -114,7 +114,7 @@ describe('convert: visible text for export', () => {
     expect(t.angle).toBeCloseTo(Math.PI / 2);
     expect(t.str).toBe('Side');
     // The baseline start (items are anchored one ascent "up" from it) lies inside the object's box.
-    const bx = t.x + 0.8 * t.h * Math.sin(t.angle);
+    const bx = t.x - 0.8 * t.h * Math.sin(t.angle);
     const by = t.y + 0.8 * t.h * Math.cos(t.angle);
     expect(bx).toBeGreaterThanOrEqual(300);
     expect(bx).toBeLessThanOrEqual(314);

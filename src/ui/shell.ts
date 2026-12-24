@@ -2,11 +2,11 @@
  * Application chrome: toolbar with mode tabs, tool strip, left panel rail, right properties
  * sidebar, status bar, start screen, keyboard shortcuts, clipboard, drag and drop.
  */
-import { ChevronDown, ChevronRight, Combine, FileText, FolderOpen, Images, Menu, PanelLeft, PanelRight, Redo2, Save, Undo2 } from 'lucide-static';
+import { ArrowUpRight, ChevronDown, ChevronRight, Combine, Download, FileText, FolderOpen, Images, Menu, PanelLeft, PanelRight, Redo2, Save, Undo2 } from 'lucide-static';
 import type { App } from '../core/app';
 import { NATIVE_MENU_IDS } from '../core/menu-ids';
 import type { Command, MenuItem, PropSpec, Tool } from '../core/registry';
-import type { Obj } from '../core/types';
+import type { Obj, Page } from '../core/types';
 import { SWATCHES, contextMenu, dialog, dropdown, h, isTyping, matchShortcut, prettyShortcut, svgEl, toast } from '../core/ui';
 import { fmtBytes } from '../core/util';
 import { Viewer } from './viewer';
@@ -81,7 +81,7 @@ export class Shell {
         ),
         h('button', { class: 'tb-btn icon', title: 'Sidebar', 'aria-label': 'Toggle sidebar', html: PanelLeft, onclick: () => this.toggleLeft() }),
         h('button', { class: 'tb-btn icon', title: 'Properties', 'aria-label': 'Toggle properties', html: PanelRight, onclick: () => this.toggleRight() }),
-        h('button', { class: 'tb-btn primary', title: `Save (${prettyShortcut('Mod+S')})`, onclick: () => app.run('save') }, svgEl(Save), h('span', null, desktop ? 'Save' : 'Download')),
+        h('button', { class: 'tb-btn primary', title: `Save (${prettyShortcut('Mod+S')})`, 'aria-label': desktop ? 'Save' : 'Download PDF', onclick: () => app.run('save') }, svgEl(Save), h('span', null, desktop ? 'Save' : 'Download')),
       ),
     );
     this.strip = h('div', { class: 'strip', role: 'toolbar', 'aria-label': 'Tools' });
@@ -137,7 +137,13 @@ export class Shell {
         this.status,
       );
     }
-    if (app.settings.get('ui.rightHidden', false)) this.right.hidden = true;
+    this.right.hidden = app.settings.get('ui.rightHidden', false);
+    if (window.matchMedia) {
+      const narrow = window.matchMedia(this.mercury ? '(max-width: 1024px)' : '(max-width: 900px)');
+      const resize = () => { this.right.hidden = narrow.matches || app.settings.get('ui.rightHidden', false); };
+      narrow.addEventListener('change', resize);
+      resize();
+    }
   }
 
   /** Build everything once features are installed. */
@@ -166,6 +172,8 @@ export class Shell {
     this.renderHome();
     this.updateDocState();
     this.bindEvents();
+    // On phones the panels overlay the document. Start with the page visible.
+    if (!this.mercury && window.innerWidth <= 700) return;
     const firstLeft = app.settings.get<string | null>('ui.leftPanel', app.registry.panels.find((p) => p.side === 'left')?.id ?? null);
     if (firstLeft && app.registry.panels.some((p) => p.id === firstLeft)) this.showLeft(firstLeft);
   }
@@ -177,6 +185,12 @@ export class Shell {
     this.home.replaceChildren(el);
   }
 
+  refreshHome() {
+    if (!this.home.querySelector('.home-recent, .m-section')) return;
+    this.home.replaceChildren();
+    this.renderHome();
+  }
+
   /** Let a view (Organize, thumbnails) report which pages are selected. */
   setPageSelectionProvider(fn: (() => string[]) | null) {
     this.pageSelection = fn;
@@ -186,6 +200,7 @@ export class Shell {
   }
 
   showLeft(id: string | null) {
+    if (id && this.mercury && window.innerWidth <= 1024) this.right.hidden = true;
     this.leftPanel = id;
     this.app.settings.set('ui.leftPanel', id);
     const panel = id ? this.app.registry.panels.find((p) => p.id === id) : null;
@@ -211,13 +226,13 @@ export class Shell {
   }
 
   toggleLeft() {
-    if (this.leftPanel && !this.left.hidden) this.showLeft(null);
+    if (this.leftPanel && !this.left.hidden && this.left.offsetWidth) this.showLeft(null);
     else this.showLeft(this.app.settings.get('ui.lastLeft', this.app.registry.panels.find((p) => p.side === 'left')?.id ?? null));
   }
 
   toggleRight() {
     this.right.hidden = !this.right.hidden;
-    this.app.settings.set('ui.rightHidden', this.right.hidden);
+    if (!this.mercury || window.innerWidth > 1024) this.app.settings.set('ui.rightHidden', this.right.hidden);
     this.app.viewer.layout();
   }
 
@@ -415,6 +430,15 @@ export class Shell {
     }
   }
 
+  private pageSize(p: Page | undefined): string {
+    if (!p) return '';
+    const { w, h } = p.data?.crop || p;
+    const unit = this.app.settings.get<string>('units', 'in');
+    const fmt = (n: number) => unit === 'mm' ? (n * 25.4 / 72).toFixed(1) : unit === 'pt' ? String(Math.round(n)) : (n / 72).toFixed(2);
+    const [width, height] = p.rotate % 180 ? [h, w] : [w, h];
+    return `${fmt(width)} × ${fmt(height)} ${unit}`;
+  }
+
   /** Properties of the selection, or the active tool's settings. */
   renderProps() {
     const app = this.app;
@@ -458,7 +482,7 @@ export class Shell {
     }
     const st = app.store;
     const cur = app.viewer.currentPageId ? st.page(app.viewer.currentPageId) : st.pages[0];
-    const size = cur ? `${(cur.w / 72).toFixed(2)} × ${(cur.h / 72).toFixed(2)} in` : '';
+    const size = this.pageSize(cur);
     const src = st.primarySourceId ? st.sources.get(st.primarySourceId) : null;
     el.replaceChildren(
       h('h2', { class: 'panel-title' }, 'Document'),
@@ -570,15 +594,33 @@ export class Shell {
     if (this.home.childElementCount) return;
     if (this.mercury) return this.renderMercuryHome();
     const app = this.app;
-    const open = h('button', { class: 'ui-btn ui-btn-primary home-open', onclick: () => app.run('open') }, 'Open a PDF…');
+    const open = h('button', { class: 'ui-btn ui-btn-primary home-open', onclick: () => app.run('open') }, svgEl(FolderOpen), 'Open a PDF…');
     const recent = h('ul', { class: 'home-recent' });
+    // Pin links to the published disk images, even when the web app is ahead of the Mac release.
+    const macVersion = '0.4.0';
+    const releases = 'https://github.com/thedanielbolu/inkpad/releases';
+    const tag = `mac-${macVersion}`;
+    const dmg = (chip: string, suffix: string) => h('a', {
+      class: 'ui-btn',
+      href: `${releases}/download/${tag}/InkPad-${macVersion}${suffix}.dmg`,
+      'aria-label': `Download InkPad for ${chip} (.dmg)`,
+    }, svgEl(Download), chip);
     this.home.append(
       h('div', { class: 'home-card' },
+        h('img', { src: './icon.svg', alt: '', width: 64, height: 64 }),
         h('h1', null, 'InkPad'),
-        h('p', null, 'Open a PDF to read, comment, fill, sign, edit and organize it. Everything stays on your device.'),
+        h('p', null, 'Read, annotate, fill and sign PDFs in your browser. Your documents stay on your device.'),
         open,
         h('p', { class: 'home-drop' }, 'or drop files anywhere in this window'),
         recent,
+        h('section', { class: 'home-mac', 'aria-label': 'Mac downloads' },
+          h('div', { class: 'home-mac-heading' },
+            h('h2', null, 'Download for Mac'),
+            h('a', { href: `${releases}/tag/${tag}`, target: '_blank', rel: 'noopener noreferrer' }, `${macVersion} on GitHub`, svgEl(ArrowUpRight)),
+          ),
+          h('div', { class: 'home-mac-links' }, dmg('Apple silicon', '-arm64'), dmg('Intel', '')),
+          h('p', null, 'These builds are unsigned and lack Apple notarization. macOS may block them.'),
+        ),
       ),
     );
     void app.platform.getRecent().then((list) => {
@@ -654,6 +696,7 @@ export class Shell {
   private updateViews() {
     const active = this.app.activeView;
     const known = this.viewHosts.has(active) ? active : 'pages';
+    this.root.classList.toggle('view-wide', !!this.app.registry.views.find((v) => v.id === known)?.wide);
     for (const [id, host] of this.viewHosts) {
       const show = id === known;
       if (host.hidden === !show) continue;
@@ -690,13 +733,20 @@ export class Shell {
       this.renderRail();
     });
     st.on('selection', () => this.renderProps());
+    const refreshSize = () => {
+      const id = app.viewer.currentPageId;
+      this.infoEl.textContent = this.pageSize(id ? st.page(id) : st.pages[0]);
+      this.renderProps();
+    };
+    app.on('settings', ({ key }) => { if (key === 'units') refreshSize(); });
     st.on('change', (c) => {
-      if (!c.live) this.renderProps();
+      if (!c.live) refreshSize();
       this.updateDocState();
     });
     st.on('dirty', () => this.updateDocState());
     st.on('history', () => this.updateDocState());
     st.on('doc', () => {
+      if (!st.isOpen) this.refreshHome();
       this.updateDocState();
       this.renderProps();
       if (st.isOpen && app.activeMode === 'organize') app.setMode('view');
@@ -706,8 +756,7 @@ export class Shell {
     app.viewer.on('layout', () => (this.zoomLabel.textContent = `${Math.round(app.viewer.scale * 100)}%`));
     app.viewer.on('page', (id) => {
       this.pageInput.value = String(st.pageIndex(id) + 1);
-      const p = st.page(id);
-      this.infoEl.textContent = p ? `${(p.w / 72).toFixed(2)} × ${(p.h / 72).toFixed(2)} in` : '';
+      refreshSize();
     });
     this.pageInput.addEventListener('change', () => {
       const n = parseInt(this.pageInput.value, 10);
@@ -810,6 +859,8 @@ export class Shell {
       }
     });
     app.platform.onMenuCommand((id) => {
+      // Native accelerators bypass onKey. Keep the modal's document and selection stable.
+      if (document.querySelector('.ui-backdrop')) return;
       if (id.startsWith('open-path:')) {
         void app.platform.readPath(id.slice(10)).then((f) => f && app.openFiles([f]));
         return;

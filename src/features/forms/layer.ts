@@ -16,7 +16,7 @@ import type { PageLayer } from '../../core/registry';
 import type { Page, Source } from '../../core/types';
 import { h } from '../../core/ui';
 import type { PageView } from '../../ui/viewer';
-import { fieldPages, type FieldMap, type StorageUpdate } from './values';
+import { fieldPages, recoveryValues, type FieldMap, type StorageUpdate } from './values';
 
 export const LAYER_ID = 'forms';
 const HIGHLIGHT_KEY = 'forms.highlight';
@@ -356,6 +356,13 @@ export class FormsController {
   markChanged(srcId: string) {
     this.changed.add(srcId);
     this.app.store.markDirty();
+    this.app.emit('externalChange', 'form');
+  }
+
+  capture(src: Source): StorageUpdate[] {
+    const fields = this.known.get(src.id);
+    if (!fields || !this.changed.has(src.id)) return [];
+    return recoveryValues(fields, id => src.pdf.annotationStorage.getRawValue(id) as { value?: unknown } | undefined);
   }
 
   // ---------------------------------------------------------------- keyboard

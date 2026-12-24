@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from '../src/core/app';
 import feature from '../src/features/forms';
 import { newField, normalizeFields, optionList, sanitizeName, type FormFieldObj } from '../src/features/forms/model';
-import { currentValues, parseJsonData, parseXfdf, planImport, planReset, toXfdf, type FieldMap, type FieldObject } from '../src/features/forms/values';
+import { currentValues, parseJsonData, parseXfdf, planImport, planReset, recoveryValues, toXfdf, type FieldMap, type FieldObject } from '../src/features/forms/values';
 
 const fields: FieldMap = new Map<string, FieldObject[]>([
   ['name', [{ id: '1R', type: 'text', value: 'Ann', defaultValue: '' }]],
@@ -18,6 +18,15 @@ const fields: FieldMap = new Map<string, FieldObject[]>([
 ]);
 
 describe('form values', () => {
+  it('keeps only changed value widgets in recovery, including clears and excluding passwords', () => {
+    const all = new Map(fields);
+    all.set('private', [{ id: '9R', type: 'text', password: true }]);
+    const values: Record<string, unknown> = { '1R': '', '2R': false, '6R': ['Blue'], '7R': 'button', '9R': 'private' };
+    expect(recoveryValues(all, id => ({ value: values[id] }))).toEqual([
+      { id: '1R', value: '' }, { id: '2R', value: false }, { id: '6R', value: ['Blue'] },
+    ]);
+  });
+
   it('reads values from field objects and storage', () => {
     const storage = new Map<string, { value: unknown }>([['1R', { value: 'Bob' }], ['2R', { value: true }], ['3R', { value: true }], ['4R', { value: false }]]);
     const v = currentValues(fields, (id) => storage.get(id));

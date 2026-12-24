@@ -175,8 +175,7 @@ export const markTool: Tool = {
     }
   },
   pointerDown(e) {
-    const target = e.ev.target as HTMLElement | null;
-    const onText = !!target && e.pv.textLayer.contains(target) && target !== e.pv.textLayer && !target.classList.contains('endOfContent');
+    const onText = e.app.viewer.isTextTarget(e.pv, e.ev.target);
     if (onText && !e.hit) {
       // Native text selection runs; mark it on release.
       const up = () => {
