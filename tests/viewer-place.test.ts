@@ -11,12 +11,13 @@ vi.mock('../src/core/pdf', () => ({
 // jsdom has no layout, so give the viewer a size, stack the pages the way the stylesheet does, and scroll like a
 // browser: never past the end, and a smooth scroll takes time and stops when something else scrolls.
 let width = 648;
+let height = 600;
 let hidden = false;
 const px = (el: HTMLElement) => parseFloat(el.style.height || '0') + parseFloat(el.style.marginBottom || '0');
 const real: Record<string, PropertyDescriptor | undefined> = {};
 const fake: Record<string, (this: HTMLElement) => unknown> = {
   clientWidth() { return hidden ? 0 : width; },
-  clientHeight() { return hidden ? 0 : 600; },
+  clientHeight() { return hidden ? 0 : height; },
   offsetParent() { return hidden ? null : document.body; },
   offsetHeight() { return parseFloat(this.style.height || '0'); },
   offsetTop() {
@@ -31,14 +32,14 @@ const SMOOTH_MS = 500;
 function scrolling(el: HTMLElement) {
   let at = 0;
   let run = 0;
-  const end = () => Math.max(0, Array.from(el.querySelectorAll<HTMLElement>('.pv')).reduce((sum, p) => sum + px(p), 48) - 600);
+  const end = () => Math.max(0, Array.from(el.querySelectorAll<HTMLElement>('.pv')).reduce((sum, p) => sum + px(p), 48) - height);
   const put = (y: number) => {
     const to = Math.min(Math.max(0, y), end());
     if (hidden || to === at) return;
     at = to;
     requestAnimationFrame(() => el.dispatchEvent(new Event('scroll')));
   };
-  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => (hidden ? 0 : end() + 600) });
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => (hidden ? 0 : end() + height) });
   Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => (hidden ? 0 : Math.min(at, end())), set: (y) => (run++, put(y)) });
   el.scrollTo = (({ top, behavior }: ScrollToOptions) => {
     const mine = ++run;
@@ -79,6 +80,7 @@ beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get });
   }
   width = 648;
+  height = 600;
   hidden = false;
   app = new App();
   viewer = app.viewer = new Viewer(app);
@@ -233,6 +235,77 @@ describe('the current page', () => {
   });
 });
 
+describe('turning an iPad, or resizing the window', () => {
+  /** The page at the top of the view and how far down it the view starts, in page points. */
+  const top = () => {
+    const at = ids().findLast((id) => topOf(id) <= viewer.el.scrollTop) ?? ids()[0];
+    return { page: ids().indexOf(at), y: (viewer.el.scrollTop - topOf(at)) / viewer.scale };
+  };
+  const portrait = () => { [width, height] = [448, 1100]; viewer.layout(); };
+  const landscape = () => { [width, height] = [848, 600]; viewer.layout(); };
+
+  it('keeps the text at the top of the view there, however often', () => {
+    portrait();
+    for (const y of [700, 1100, 1390]) {
+      scrollTo(y);
+      const from = top();
+      const read = viewer.currentPageIndex();
+      for (let i = 0; i < 10; i++) {
+        landscape();
+        expect(top().page).toBe(from.page);
+        expect(top().y).toBeCloseTo(from.y, 0);
+        // The page number goes by what is in view now.
+        expect(topOf(viewer.currentPageId!)).toBeLessThanOrEqual(viewer.el.scrollTop + height * 0.35);
+        portrait();
+      }
+      expect(top().y).toBeCloseTo(from.y, 0);
+      expect(viewer.currentPageIndex()).toBe(read);
+    }
+  });
+
+  it('stays at the top of the document', () => {
+    for (let i = 0; i < 3; i++) {
+      portrait();
+      expect(viewer.el.scrollTop).toBe(0);
+      landscape();
+      expect(viewer.el.scrollTop).toBe(0);
+    }
+  });
+
+  it('comes back to the end of the document', () => {
+    landscape();
+    scrollTo(99999);
+    const from = viewer.el.scrollTop;
+    portrait();
+    expect(viewer.currentPageIndex()).toBe(4);
+    landscape();
+    expect(viewer.el.scrollTop).toBeCloseTo(from, 0);
+  });
+
+  it('never leaves the current page out of sight', () => {
+    height = 1100;
+    viewer.layout();
+    scrollTo(topOf(ids()[2]) - 380); // page 3 is just above a third of the way down
+    expect(viewer.currentPageIndex()).toBe(2);
+    height = 300;
+    viewer.layout();
+    expect(viewer.currentPageIndex()).toBe(1);
+  });
+
+  it('leaves a short page that was jumped to where it is', () => {
+    replace([[600, 800], [600, 100], [600, 800], [600, 800]]);
+    viewer.goToPage(1, { instant: true });
+    vi.advanceTimersByTime(100);
+    const at = viewer.el.scrollTop;
+    viewer.layout();
+    expect(viewer.el.scrollTop).toBe(at);
+    expect(viewer.currentPageIndex()).toBe(1);
+    portrait();
+    expect(viewer.currentPageIndex()).toBe(1);
+    expect(viewer.el.scrollTop).toBe(topOf(ids()[1]) - 12);
+  });
+});
+
 describe('a jump to a page', () => {
   it('shows the page it is going to, not the ones on the way', () => {
     const seen: string[] = [];
@@ -250,7 +323,7 @@ describe('a jump to a page', () => {
     viewer.layout();
     vi.advanceTimersByTime(3000);
     expect(viewer.currentPageIndex()).toBe(3);
-    expect(viewer.el.scrollTop).toBeCloseTo(topOf(ids()[3]) - 6);
+    expect(viewer.el.scrollTop).toBe(topOf(ids()[3]) - 12);
   });
 
   it.each([new WheelEvent('wheel'), new KeyboardEvent('keydown', { key: ' ' }), new Event('pointerdown')])('gives way when the person scrolls (%#)', (input) => {

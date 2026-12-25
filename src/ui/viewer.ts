@@ -95,9 +95,11 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** How far the view is scrolled past the top of the current page, to keep the place when things move. */
   private pageOffset = 0;
   /**
-   * Scroll position that the current page goes with. Until the person scrolls away from there the page stays as it
-   * was chosen: turning, adding or deleting pages must not hand its place to a neighbour.
+   * A jump or an edit chose the current page. It stays current until the person scrolls, because turning, adding
+   * or deleting pages must not hand its place to a neighbour. Otherwise it is simply the page in view.
    */
+  private chosen = false;
+  /** Scroll position that the current page goes with, to notice when the person scrolls. */
   private seenTop: number | null = null;
   /** A smooth jump may be on its way until then. */
   private jumpEnds = 0;
@@ -170,6 +172,7 @@ export class Viewer extends Emitter<ViewerEvents> {
       const next = left ? pages.findIndex((p) => p.id === left) : pages.length - 1;
       this.pageId = pages[Math.min(at, next)]?.id ?? null;
     }
+    this.chosen = true;
     for (const [id, pv] of this.views) {
       if (!keep.has(id)) {
         this.destroyView(pv);
@@ -190,29 +193,39 @@ export class Viewer extends Emitter<ViewerEvents> {
       frag.append(pv.el);
     }
     this.pagesEl.replaceChildren(frag);
-    this.place(true);
+    this.place();
     // The page may be the same but its number can be new.
     if (this.pageId) this.emit('page', this.pageId);
   }
 
-  /** Scroll back to where the view was on the current page. `grow` is the change in zoom since then. */
-  private keepPlace(grow = 1) {
-    this.pageOffset *= grow;
-    if (this.isHidden()) {
-      this.revealOnShow = true;
-      return;
-    }
+  /** After the pages got `grow` times as large, or moved: put what was at the top of the view back there. */
+  private keepPlace(grow: number) {
     this.revealOnShow = false;
     const pv = this.pageId ? this.views.get(this.pageId) : undefined;
     if (!pv) {
       this.look();
       return;
     }
-    // A page that got shorter, such as by turning it, has to stay in view.
-    const line = this.el.clientHeight * LINE;
-    this.el.scrollTop = pv.el.offsetTop + clamp(this.pageOffset, 1 - line, pv.el.offsetHeight + GAP - 1 - line);
-    this.seenTop = this.el.scrollTop;
+    const { el } = this;
+    const { offsetTop, offsetHeight } = pv.el;
+    // The space above a page does not grow with it.
+    const gap = pv.el.previousElementSibling ? GAP : Infinity;
+    const d = this.pageOffset;
+    this.pageOffset = d > 0 ? d * grow : d < -gap ? (d + gap) * grow - gap : d;
+    const goal = offsetTop + this.pageOffset;
+    let to = goal;
+    if (this.chosen) {
+      // It stays the current page, so a good part of it has to be in view, even if turning made it shorter.
+      const part = Math.min(offsetHeight, el.clientHeight * LINE);
+      to = clamp(goal, offsetTop + part - el.clientHeight, offsetTop + offsetHeight + GAP - 1 - part);
+    }
+    if (Math.abs(el.scrollTop - to) >= 1) el.scrollTop = to;
+    this.seenTop = el.scrollTop;
     this.jumpEnds = 0;
+    if (this.chosen) return;
+    const at = this.pageInView()!;
+    this.pageOffset = goal - at.offsetTop;
+    this.setPage(at.dataset.pageId!);
   }
 
   private createView(page: Page): PageView {
@@ -277,7 +290,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.place();
   }
 
-  private place(moved = false) {
+  private place() {
     if (!this.app.store.isOpen) {
       this.pagesEl.replaceChildren();
       return;
@@ -294,7 +307,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     for (const pv of this.views.values()) this.sizeView(pv);
     const grow = this.placedScale ? next / this.placedScale : 1;
     this.placedScale = next;
-    if (moved || this.revealOnShow || Math.abs(grow - 1) > 1e-4) this.keepPlace(grow);
+    this.keepPlace(grow);
     if (changed) this.emit('scale', this.scale);
     this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id));
     this.refreshLayers();
@@ -648,30 +661,40 @@ export class Viewer extends Emitter<ViewerEvents> {
   private look() {
     // While another view covers this one nothing has a position, and right after that the old one is yet to be put back.
     if (this.revealOnShow || this.isHidden()) return;
-    const { scrollTop, clientHeight, scrollHeight } = this.el;
+    const { scrollTop, scrollHeight, clientHeight } = this.el;
     if (this.seenTop !== null) {
-      const there = Math.abs(scrollTop - this.seenTop) < 2;
+      // When the view grows at the end of the document, the browser moves it up. Nobody scrolled.
+      const there = Math.abs(scrollTop - Math.min(this.seenTop, scrollHeight - clientHeight)) < 2;
       if (there) this.jumpEnds = 0;
       if (there || performance.now() < this.jumpEnds) return;
     }
-    // Go by what is on the screen: the store can already be ahead of it.
-    const pages = Array.from(this.pagesEl.children) as HTMLElement[];
-    let at: HTMLElement | undefined = pages[0];
-    // The first and last pages can be too short to reach the line.
-    const end = scrollHeight - clientHeight;
-    if (end > 0 && scrollTop >= end - 1) at = pages.at(-1);
-    else if (scrollTop > 0) {
-      for (const el of pages) {
-        if (el.offsetTop > scrollTop + clientHeight * LINE) break;
-        at = el;
-      }
-    }
+    const at = this.pageInView();
+    this.chosen = false;
     this.seenTop = at ? scrollTop : null;
     this.pageOffset = at ? scrollTop - at.offsetTop : 0;
-    const cur = at?.dataset.pageId ?? null;
-    if (cur === this.pageId) return;
-    this.pageId = cur;
-    if (cur && this.app.store.page(cur)) this.emit('page', cur);
+    this.setPage(at?.dataset.pageId ?? null);
+  }
+
+  /** The page a third of the way down the view. Goes by the screen: the store can already be ahead of it. */
+  private pageInView(): HTMLElement | undefined {
+    const { scrollTop, clientHeight, scrollHeight } = this.el;
+    const pages = Array.from(this.pagesEl.children) as HTMLElement[];
+    // The first and last pages can be too short to get there.
+    const end = scrollHeight - clientHeight;
+    if (end > 0 && scrollTop >= end - 1) return pages.at(-1);
+    let at: HTMLElement | undefined = pages[0];
+    if (scrollTop <= 0) return at;
+    for (const el of pages) {
+      if (el.offsetTop > scrollTop + clientHeight * LINE) break;
+      at = el;
+    }
+    return at;
+  }
+
+  private setPage(id: string | null) {
+    if (id === this.pageId) return;
+    this.pageId = id;
+    if (id && this.app.store.page(id)) this.emit('page', id);
   }
 
   /** Scroll to a page (by id or 0-based index), optionally to a y position in page coordinates. */
@@ -688,6 +711,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     }
     this.pageId = page.id;
     this.pageOffset = top - pv.el.offsetTop;
+    this.chosen = true;
     // Nothing can scroll while another view covers this one: go there when it is shown again.
     if (this.isHidden()) this.revealOnShow = true;
     else {
