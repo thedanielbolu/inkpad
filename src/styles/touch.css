@@ -97,6 +97,13 @@ html[data-touch] .app[data-ui='mercury'] .m-status .st-btn { width: 36px; height
 
 /* Narrow windows: Split View, Slide Over and phones. */
 html[data-touch] .app:not([data-ui='mercury']) .strip-tool { min-height: 44px; }
+/* The list of all tools: with their names, as nothing here shows a tooltip, and never more than half the window. */
+html[data-touch] .strip-launcher { align-items: flex-start; max-height: 50vh; overflow: hidden auto; }
+html[data-touch] .strip-launcher .strip-tools { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+html[data-touch] .strip-launcher .strip-tool { width: auto; min-width: 0; justify-content: flex-start; }
+html[data-touch] .strip-launcher .strip-tool span:not(.ui-icon) { display: block; }
+/* Compare needs that room for the two files. The strip keeps its row in the grid, or everything below would move up. */
+html[data-touch] .app.view-wide:not([data-ui='mercury']) .strip { visibility: hidden; height: 0; min-height: 0; padding-block: 0; border: 0; overflow: hidden; }
 @media (max-width: 700px) {
   /* The sidebar and the inspector cover the page instead of squeezing it. */
   .app[data-ui='mercury'] .main { position: relative; }
