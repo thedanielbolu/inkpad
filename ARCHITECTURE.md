@@ -14,7 +14,7 @@ src/
     export.ts          PDF writer (pdf-lib) + ExportCtx drawing helpers
     pdf.ts             pdf.js helpers (load, render, text items)
     platform.ts        Desktop vs web file access (dialogs, save, recent files)
-    ui.ts              UI kit: h(), toast, dialog, confirmDialog, promptDialog, formDialog, contextMenu, progress
+    ui.ts              UI kit: h(), toast, dialog, confirmDialog, promptDialog, formDialog, contextMenu, progress, onTwoFingers
     builtins.ts        Core modes, Select/Hand/Text-select tools, core commands
     menu-ids.ts        Command ids wired to the desktop menu bar
     util.ts            uid, clamp, parsePageRanges, bytes/dataURL helpers...
@@ -104,6 +104,7 @@ tool, two fingers scroll and zoom, and a stylus draws at once while fingers scro
 * A tool's `pointerDown` can run a moment after the finger lands, or only as it lifts. `e.drag` and listeners for the
   next `pointerup` still work.
 * A long press arrives as `contextmenu`. Don't hide an action behind hover, a key or a right-click alone.
+* A view that scrolls by itself, such as Compare, gets two-finger scrolling and zooming from `onTwoFingers()` in `core/ui`.
 * `html[data-touch]` is set on touch screens. Use it to make targets about 44 px.
 * `Tool.hint` is reworded for touch by itself, and `touchHint` replaces it. Wrap a toast that says "click" or names a
   key in `touchText()` from `core/ui`. Set `freehand` on tools that draw strokes.

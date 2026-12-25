@@ -16,8 +16,8 @@ Last updated 2026-12-24 by Claude.
 - `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
   at the owner's request.
 - `feature/ipad-touch` adds touch and stylus support for iPad, for both looks. It is the first step towards an
-  iPad app. It is paused, with no pull request yet. Typecheck, all 434 tests and the build pass. The log
-  lists what is left.
+  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open and ready for review.
+  Typecheck, all 457 tests and the build pass.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was deployed
   before the touch work, so it doesn't have it yet. Both Mac downloads are linked from the start screen and the README.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
@@ -31,15 +31,15 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `feature/ipad-touch` | Finishing iPad touch support: `src/ui/`, `src/styles/`, touch fixes in features, and tests | 2026-12-24 |
 
 ## Next up
 
-1. Finish `feature/ipad-touch` (see the log) and open a pull request. Leave the merge decision to the owner.
-   After a merge, ask the owner before running `pages.yml` from `main` to put touch support on the public site.
+1. Review [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). Leave the merge decision to the owner. After a
+   merge, ask the owner before running `pages.yml` from `main` to put touch support on the public site.
 2. Try the branch on a real iPad in Safari, with a finger, an Apple Pencil and the on-screen keyboard.
-3. Wrap the web build in an iPad app with Capacitor. This needs Xcode and an Apple Developer membership. Opening
-   and saving in the Files app, sharing and printing need native code, behind `src/core/platform.ts`.
+3. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 is installed. It still needs an iPad simulator, and
+   an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
+   and printing need native code, behind `src/core/platform.ts`.
 4. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
 5. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
@@ -91,6 +91,24 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support ready for review
+
+- Opened [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). This entry replaces what the one below says is left.
+- The touch half of the second review had finished after all. Fixed its six problems: two-finger scrolling and zooming
+  in Compare, selected highlights that blocked scrolling, short texts under a handle, and pages in Organize
+  that stayed selected although nobody chose them.
+- A third review covered only what was written after that. Fixed the five problems it confirmed, among them Fit Page
+  flickering between two zooms where scroll bars take up room, which was never released. Two more were
+  ruled out by measuring in both browser engines. The six flagged random cases were wrong expectations in the test.
+- In the web look, Compare hides the list of all tools on touch screens, where it left too little room. That list
+  now shows names in narrow windows and scrolls.
+- On `6dac5d5`: typecheck, 457/457 tests and the build. 45 checks with real touch and stylus events in Chromium at
+  1180×820, 744×1133 and 375×820 in the Mac look, and 820×1180, 590×820 and 375×820 in the web look. 19 mouse
+  checks in both looks, screenshots against 0.4.0, Safari's engine on a Mac, and the Mac app from source: turning
+  pages at 46 scroll positions, saving and reopening. The page tracking had 51,000 random steps on `55d221f`,
+  and that code hasn't changed since.
+- Left: the owner's decision on PR #5, and everything under "Not tested". No merge and no deployment.
 
 ### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support for iPad, paused
 
