@@ -152,9 +152,11 @@ export class TouchInput {
   /** The person asked to draw with a finger as well. */
   private fingerDraws = false;
   private penExplained = false;
+  private followed = new Set<Element>();
 
   constructor(private app: App, private viewer: Viewer) {
     const el = viewer.el;
+    document.addEventListener('pointerdown', (e) => this.fresh(e), true);
     el.addEventListener('touchstart', (e) => this.touchStart(e), { passive: false });
     el.addEventListener('touchmove', (e) => this.touchMove(e), { passive: false });
     el.addEventListener('touchend', (e) => this.touchEnd(e), { passive: false });
@@ -172,6 +174,7 @@ export class TouchInput {
       } else this.press = null;
     }, true);
     app.on('tool', () => (this.fingerScrolls = false));
+    this.watchKeyboard();
   }
 
   get pinching() {
@@ -183,10 +186,13 @@ export class TouchInput {
    * They no longer reach the viewer then, so listen on the element as well.
    */
   private follow(target: EventTarget | null) {
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element) || this.followed.has(target)) return;
+    this.followed.add(target);
     const move = (e: Event) => !target.isConnected && this.touchMove(e as TouchEvent);
     const end = (e: Event) => {
       if (!target.isConnected) this.touchEnd(e as TouchEvent);
+      if ((e as TouchEvent).targetTouches?.length) return; // another finger is still on it
+      this.followed.delete(target);
       target.removeEventListener('touchmove', move);
       target.removeEventListener('touchend', end);
       target.removeEventListener('touchcancel', end);
@@ -196,25 +202,33 @@ export class TouchInput {
     target.addEventListener('touchcancel', end, { passive: false });
   }
 
+  /**
+   * The first finger down, or a new stylus press, anywhere in the window. Whatever came before is over, even if
+   * its end got lost: the app was switched, or the page was redrawn under the finger.
+   */
+  private fresh(ev: PointerEvent) {
+    if (!isDirect(ev) || !ev.isPrimary) return;
+    const { viewer } = this;
+    const by = ev.pointerType;
+    if (this.press?.ev.pointerType === by) this.press = null;
+    if (viewer.isDragging && this.dragBy === by) viewer.endDrag();
+    if (this.pinch) this.endPinch(by === 'pen');
+    // A palm often lands just before the stylus. The stylus wins unless a finger is already drawing.
+    if (by === 'pen' && !this.press?.started) this.press = null;
+    // Left on, these would swallow the next tap on a form field or a link.
+    if (!this.press && !viewer.isDragging) this.claimed = this.handled = false;
+  }
+
   /** Returns true when the press is taken care of here. */
   pointerDown(ev: PointerEvent, at: PressTarget | null): boolean {
     const { app, viewer } = this;
-    const by = ev.pointerType;
     if (!isDirect(ev)) {
       this.dragBy = '';
       return false;
     }
-    if (ev.isPrimary) {
-      // The first finger down, or a new stylus press: the one before is over, even if its end got lost.
-      if (this.press?.ev.pointerType === by) this.press = null;
-      if (viewer.isDragging && this.dragBy === by) viewer.endDrag();
-      if (this.pinch) this.endPinch(by === 'pen');
-      // A palm often lands just before the stylus. The stylus wins unless a finger is already drawing.
-      if (by === 'pen' && !this.press?.started) this.press = null;
-    }
-    if (this.press || this.pinch || viewer.isDragging) return true; // an extra finger, or a resting palm
-    this.dragBy = by;
     this.follow(ev.target);
+    if (this.press || this.pinch || viewer.isDragging) return true; // an extra finger, or a resting palm
+    this.dragBy = ev.pointerType;
     const tool = app.tool();
     const drawing = !!tool?.pointerDown && tool.id !== 'select' && tool.id !== 'hand';
     this.handled = false;
@@ -350,7 +364,9 @@ export class TouchInput {
   }
 
   private fingers(e: TouchEvent) {
-    return Array.from(e.touches).filter((t) => (t as any).touchType !== 'stylus' && this.viewer.el.contains(t.target as Node));
+    // A finger on a page that was redrawn since still counts: its element is just no longer in the document.
+    const ours = (n: Node) => this.viewer.el.contains(n) || !n.isConnected;
+    return Array.from(e.touches).filter((t) => (t as any).touchType !== 'stylus' && ours(t.target as Node));
   }
 
   private touchStart(e: TouchEvent) {
@@ -405,6 +421,33 @@ export class TouchInput {
     if (cancel || Math.abs(p.k - 1) < 0.04) viewer.el.scrollBy({ left: -p.tx, top: -p.ty, behavior: 'instant' as ScrollBehavior });
     else viewer.zoomAt(p.scale * p.k, p.x, p.y, p.x + p.tx, p.y + p.ty);
     viewer.emit('gesture', false);
+  }
+
+  // ---------------------------------------------------------------- on-screen keyboard
+
+  /**
+   * The keyboard slides over the page without making the page smaller, and our editors focus without scrolling.
+   * So bring whatever is being typed in above it.
+   */
+  private watchKeyboard() {
+    const screen = window.visualViewport;
+    if (!screen) return;
+    const { el, pagesEl } = this.viewer;
+    const reveal = () => {
+      const field = document.activeElement as HTMLElement | null;
+      const typing = touchActive() && !!field && el.contains(field) && (field.isContentEditable || field.matches('input,textarea'));
+      const view = el.getBoundingClientRect();
+      const bottom = Math.min(view.bottom, screen.offsetTop + screen.height);
+      // Room below the last page, so that it can move up as well.
+      pagesEl.style.paddingBottom = typing && bottom < view.bottom ? `${view.bottom - bottom + 24}px` : '';
+      if (!typing) return;
+      const r = field!.getBoundingClientRect();
+      const by = Math.min(r.bottom + 16 - bottom, r.top - view.top - 64); // never push its top out of sight
+      if (by > 0) el.scrollBy({ top: by, behavior: 'instant' as ScrollBehavior });
+    };
+    screen.addEventListener('resize', reveal);
+    // The keyboard is already up when moving from one field to the next.
+    el.addEventListener('focusin', () => requestAnimationFrame(reveal));
   }
 }
 

@@ -30,6 +30,11 @@ describe('TouchInput', () => {
     Object.defineProperties(e, { pointerId: { value: o.id ?? 1 }, pointerType: { value: o.kind ?? 'touch' }, isPrimary: { value: o.primary ?? true }, timeStamp: { value: o.t ?? 0 } });
     return e;
   };
+  /** A press, which the document hears about before the viewer does. */
+  const press = (e: any, target: any) => {
+    document.dispatchEvent(e);
+    return touch.pointerDown(e, target);
+  };
   const fingers = (type: string, points: [number, number, number?][]) => {
     const e: any = new Event(type, { bubbles: true, cancelable: true });
     e.touches = points.map(([clientX, clientY, id], i) => ({ identifier: id ?? i, clientX, clientY, target: el }));
@@ -53,14 +58,14 @@ describe('TouchInput', () => {
   afterEach(() => document.body.replaceChildren());
 
   it('leaves the mouse, and a drawing tablet without a touch screen, to the viewer', () => {
-    expect(touch.pointerDown(pointer('pointerdown', 0, 0, { kind: 'mouse' }), at())).toBe(false);
+    expect(press(pointer('pointerdown', 0, 0, { kind: 'mouse' }), at())).toBe(false);
     Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
     expect(isDirect({ pointerType: 'pen' })).toBe(false);
   });
 
   it('waits for a second finger, then replays what it held back', () => {
     const down = pointer('pointerdown', 10, 10);
-    touch.pointerDown(down, at());
+    press(down, at());
     const early = pointer('pointermove', 20, 10, { t: 20 });
     document.dispatchEvent(early);
     expect(viewer.press).not.toHaveBeenCalled();
@@ -72,7 +77,7 @@ describe('TouchInput', () => {
   });
 
   it('turns a second finger into a pinch without using the tool', () => {
-    touch.pointerDown(pointer('pointerdown', 100, 100), at());
+    press(pointer('pointerdown', 100, 100), at());
     expect(fingers('touchstart', [[100, 100], [200, 100]]).defaultPrevented).toBe(true);
     fingers('touchmove', [[50, 100], [250, 100]]);
     expect(viewer.pagesEl.style.transform).toContain('scale(2)');
@@ -94,29 +99,29 @@ describe('TouchInput', () => {
   it('scrolls over an unselected item but moves a selected one', () => {
     tool = { id: 'select' };
     const hit = { id: 'a' };
-    touch.pointerDown(pointer('pointerdown', 10, 10), at(hit));
+    press(pointer('pointerdown', 10, 10), at(hit));
     document.dispatchEvent(pointer('pointermove', 10, 60, { t: 100 }));
     document.dispatchEvent(pointer('pointerup', 10, 60, { t: 120 }));
     expect(viewer.press).not.toHaveBeenCalled();
     selection = ['a'];
-    touch.pointerDown(pointer('pointerdown', 10, 10), at(hit));
+    press(pointer('pointerdown', 10, 10), at(hit));
     document.dispatchEvent(pointer('pointermove', 10, 60, { t: 100 }));
     expect(viewer.press).toHaveBeenCalledTimes(1);
   });
 
   it('stops fingers from drawing once a stylus has', () => {
-    touch.pointerDown(pointer('pointerdown', 10, 10, { kind: 'pen' }), at());
+    press(pointer('pointerdown', 10, 10, { kind: 'pen' }), at());
     expect(viewer.press).toHaveBeenCalledTimes(1);
     document.dispatchEvent(pointer('pointerup', 10, 10, { kind: 'pen' }));
-    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 2 }), at());
+    press(pointer('pointerdown', 50, 50, { id: 2 }), at());
     document.dispatchEvent(pointer('pointermove', 50, 120, { id: 2, t: 100 }));
     document.dispatchEvent(pointer('pointerup', 50, 120, { id: 2 }));
-    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 3 }), at());
+    press(pointer('pointerdown', 50, 50, { id: 3 }), at());
     document.dispatchEvent(pointer('pointerup', 50, 50, { id: 3 }));
     expect(viewer.press).toHaveBeenCalledTimes(1);
     // Picking a tool again gives the finger its turn back.
     onTool();
-    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 4 }), at());
+    press(pointer('pointerdown', 50, 50, { id: 4 }), at());
     document.dispatchEvent(pointer('pointermove', 50, 120, { id: 4, t: 100 }));
     expect(viewer.press).toHaveBeenCalledTimes(2);
   });
@@ -131,7 +136,7 @@ describe('TouchInput', () => {
       item.remove();
       window.addEventListener('pointerup', up, true);
     });
-    touch.pointerDown(pointer('pointerdown', 10, 10), at({ id: 'a' }));
+    press(pointer('pointerdown', 10, 10), at({ id: 'a' }));
     item.dispatchEvent(pointer('pointerup', 10, 10));
     window.removeEventListener('pointerup', up, true);
     expect(viewer.press).toHaveBeenCalledTimes(1);
@@ -139,9 +144,9 @@ describe('TouchInput', () => {
   });
 
   it('lets the stylus take over from a palm that landed first', () => {
-    touch.pointerDown(pointer('pointerdown', 200, 200), at());
+    press(pointer('pointerdown', 200, 200), at());
     const pen = pointer('pointerdown', 10, 10, { kind: 'pen', id: 9 });
-    touch.pointerDown(pen, at());
+    press(pen, at());
     expect(viewer.press).toHaveBeenCalledTimes(1);
     expect(viewer.press.mock.calls[0][0]).toBe(pen);
     document.dispatchEvent(pointer('pointerup', 200, 200)); // the palm lifts
@@ -151,7 +156,7 @@ describe('TouchInput', () => {
   it('does not open a menu while a stroke is being drawn', () => {
     const menu = vi.fn();
     el.addEventListener('contextmenu', menu);
-    touch.pointerDown(pointer('pointerdown', 10, 10, { kind: 'pen' }), at());
+    press(pointer('pointerdown', 10, 10, { kind: 'pen' }), at());
     viewer.pagesEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(menu).not.toHaveBeenCalled();
     document.dispatchEvent(pointer('pointerup', 10, 10, { kind: 'pen' }));
@@ -168,21 +173,115 @@ describe('TouchInput', () => {
   });
 
   it('starts afresh when the end of the last gesture got lost', () => {
-    touch.pointerDown(pointer('pointerdown', 10, 10), at());
+    press(pointer('pointerdown', 10, 10), at());
     document.dispatchEvent(pointer('pointermove', 60, 10, { t: 100 }));
     viewer.isDragging = true;
     viewer.endDrag = vi.fn(() => (viewer.isDragging = false));
-    touch.pointerDown(pointer('pointerdown', 50, 50, { id: 2 }), at());
+    press(pointer('pointerdown', 50, 50, { id: 2 }), at());
     document.dispatchEvent(pointer('pointermove', 50, 120, { id: 2, t: 100 }));
     expect(viewer.endDrag).toHaveBeenCalledTimes(1);
     expect(viewer.press).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps pinching, and leaves the next tap alone, when the page is redrawn under the fingers', () => {
+    tool = { id: 'select' };
+    const canvas = document.createElement('canvas');
+    viewer.pagesEl.append(canvas);
+    const on = (type: string, points: [number, number, number][], target: Element = canvas) => {
+      const e: any = new Event(type, { bubbles: true, cancelable: true });
+      e.touches = points.map(([clientX, clientY, identifier]) => ({ identifier, clientX, clientY, target }));
+      target.dispatchEvent(e);
+      return e;
+    };
+    const down = pointer('pointerdown', 100, 100);
+    canvas.addEventListener('pointerdown', (e) => touch.pointerDown(e as PointerEvent, at()), { once: true });
+    canvas.dispatchEvent(down);
+    on('touchstart', [[100, 100, 1], [200, 100, 2]]);
+    canvas.remove();
+    on('touchmove', [[50, 100, 1], [250, 100, 2]]);
+    expect(viewer.pagesEl.style.transform).toContain('scale(2)');
+    on('touchend', [[250, 100, 2]]);
+    expect(viewer.zoomAt).toHaveBeenCalledWith(2, 150, 100, 150, 100);
+    // The second finger's end is lost. The next tap lands on a form field, which the viewer leaves alone.
+    const field = document.createElement('input');
+    viewer.pagesEl.append(field);
+    field.dispatchEvent(pointer('pointerdown', 10, 10, { id: 3 }));
+    expect(on('touchend', [], field).defaultPrevented).toBe(false);
+  });
+
+  it('starts a pinch when the first finger is on a page that was just redrawn', () => {
+    const gone = document.createElement('canvas');
+    const e: any = new Event('touchstart', { bubbles: true, cancelable: true });
+    e.touches = [{ identifier: 1, clientX: 100, clientY: 100, target: gone }, { identifier: 2, clientX: 200, clientY: 100, target: el }];
+    el.dispatchEvent(e);
+    expect(touch.pinching).toBe(true);
+  });
+
   it('drops a press that the browser takes over for scrolling', () => {
     tool = { id: 'select' };
-    touch.pointerDown(pointer('pointerdown', 10, 10), at({ id: 'a' }));
+    press(pointer('pointerdown', 10, 10), at({ id: 'a' }));
     document.dispatchEvent(pointer('pointercancel', 10, 14));
     document.dispatchEvent(pointer('pointerup', 10, 14));
     expect(viewer.press).not.toHaveBeenCalled();
+  });
+});
+
+describe('the on-screen keyboard', () => {
+  const rect = (top: number, bottom: number) => () => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect;
+  let screen: any;
+  let el: HTMLElement;
+  let pagesEl: HTMLElement;
+  const field = (top: number, bottom: number) => {
+    const f = document.createElement('textarea');
+    f.getBoundingClientRect = rect(top, bottom);
+    pagesEl.append(f);
+    f.focus();
+    return f;
+  };
+  const keyboard = (height: number) => {
+    screen.height = 800 - height;
+    screen.dispatchEvent(new Event('resize'));
+  };
+
+  beforeEach(() => {
+    document.documentElement.setAttribute('data-touch', '');
+    screen = Object.assign(new EventTarget(), { offsetTop: 0, height: 800 });
+    vi.stubGlobal('visualViewport', screen);
+    el = document.createElement('div');
+    pagesEl = document.createElement('div');
+    el.append(pagesEl);
+    document.body.append(el);
+    el.getBoundingClientRect = rect(100, 800);
+    el.scrollBy = vi.fn() as any;
+    new TouchInput({ on() {} } as any, { el, pagesEl } as any);
+  });
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-touch');
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not cover what is being typed in', () => {
+    field(600, 640);
+    keyboard(350); // the screen is visible down to 450
+    expect(el.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 640 + 16 - 450 }));
+    expect(pagesEl.style.paddingBottom).toBe('374px'); // so that the last page can move up too
+    keyboard(0);
+    expect(pagesEl.style.paddingBottom).toBe('');
+  });
+
+  it('keeps the top of a tall box in sight', () => {
+    field(200, 780);
+    keyboard(350);
+    expect(el.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 200 - 100 - 64 }));
+  });
+
+  it('leaves the page alone when the field is in view, or with a mouse', () => {
+    const f = field(200, 240);
+    keyboard(350);
+    f.getBoundingClientRect = rect(600, 640);
+    document.documentElement.removeAttribute('data-touch');
+    keyboard(350);
+    expect(el.scrollBy).not.toHaveBeenCalled();
   });
 });

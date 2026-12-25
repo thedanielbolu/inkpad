@@ -97,10 +97,10 @@ html[data-touch] .app[data-ui='mercury'] .m-status .st-btn { width: 36px; height
 /* Narrow windows: Split View, Slide Over and phones. */
 html[data-touch] .app:not([data-ui='mercury']) .strip-tool { min-height: 44px; }
 @media (max-width: 700px) {
-  /* The sidebar covers the page instead of squeezing it. */
+  /* The sidebar and the inspector cover the page instead of squeezing it. */
   .app[data-ui='mercury'] .main { position: relative; }
   .app[data-ui='mercury'] .m-leftcard { position: absolute; z-index: 20; top: 0; bottom: max(var(--space-page), env(safe-area-inset-bottom)); left: var(--space-page); box-shadow: var(--shadow-lift); }
-  .app[data-ui='mercury'] .side-right { right: var(--space-page); bottom: max(var(--space-page), env(safe-area-inset-bottom)); }
+  .app[data-ui='mercury'] .side-right { position: absolute; z-index: 20; top: 0; bottom: max(var(--space-page), env(safe-area-inset-bottom)); right: var(--space-page); box-shadow: var(--shadow-lift); }
 }
 @media (max-width: 500px) {
   .app[data-ui='mercury'] { --space-page: 10px; --space-actions: 4px; }

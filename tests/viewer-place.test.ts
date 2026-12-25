@@ -8,7 +8,8 @@ vi.mock('../src/core/pdf', () => ({
   pdfjs: { AnnotationMode: { ENABLE: 1 }, TextLayer: class { async render() {} cancel() {} } },
 }));
 
-// jsdom has no layout, so give the viewer a size and stack the pages the way the stylesheet does.
+// jsdom has no layout, so give the viewer a size, stack the pages the way the stylesheet does, and scroll like a
+// browser: never past the end, and a smooth scroll takes time and stops when something else scrolls.
 let width = 648;
 let hidden = false;
 const px = (el: HTMLElement) => parseFloat(el.style.height || '0') + parseFloat(el.style.marginBottom || '0');
@@ -26,18 +27,51 @@ const fake: Record<string, (this: HTMLElement) => unknown> = {
   },
 };
 
+const SMOOTH_MS = 500;
+function scrolling(el: HTMLElement) {
+  let at = 0;
+  let run = 0;
+  const end = () => Math.max(0, Array.from(el.querySelectorAll<HTMLElement>('.pv')).reduce((sum, p) => sum + px(p), 48) - 600);
+  const put = (y: number) => {
+    const to = Math.min(Math.max(0, y), end());
+    if (hidden || to === at) return;
+    at = to;
+    requestAnimationFrame(() => el.dispatchEvent(new Event('scroll')));
+  };
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => (hidden ? 0 : end() + 600) });
+  Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => (hidden ? 0 : Math.min(at, end())), set: (y) => (run++, put(y)) });
+  el.scrollTo = (({ top, behavior }: ScrollToOptions) => {
+    const mine = ++run;
+    if (behavior === 'instant') return put(top!);
+    const from = at, t0 = performance.now();
+    const step = () => {
+      if (mine !== run) return;
+      const k = Math.min(1, (performance.now() - t0) / SMOOTH_MS);
+      put(from + (top! - from) * k);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }) as typeof el.scrollTo;
+}
+
 let app: App;
 let viewer: Viewer;
 const ids = () => app.store.pages.map((p) => p.id);
 const topOf = (id: string) => viewer.pageView(id)!.el.offsetTop;
 const scrollTo = (y: number) => {
   viewer.el.scrollTop = y;
-  viewer.el.dispatchEvent(new Event('scroll'));
-  vi.runAllTimers();
+  vi.advanceTimersByTime(2000);
+};
+const add = (sizes: [number, number][]) => app.store.insertPages(app.store.pages.length, sizes.map(([w, h], index) => ({ src: 's', index, rotate: 0 as const, w, h })));
+const replace = (sizes: [number, number][]) => {
+  const old = ids();
+  add(sizes);
+  app.store.removePages(old);
+  vi.advanceTimersByTime(2000);
 };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
   vi.stubGlobal('ResizeObserver', class { observe() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} });
   for (const [k, get] of Object.entries(fake)) {
@@ -49,9 +83,10 @@ beforeEach(() => {
   app = new App();
   viewer = app.viewer = new Viewer(app);
   document.body.append(viewer.el);
+  scrolling(viewer.el);
   app.store.addSource({ id: 's', name: 'a.pdf', bytes: new Uint8Array(), pdf: { loadingTask: { destroy: async () => {} } }, numPages: 5, encrypted: false } as unknown as Source);
-  app.store.insertPages(0, Array.from({ length: 5 }, (_, index) => ({ src: 's', index, rotate: 0 as const, w: 600, h: 800 })));
-  vi.runAllTimers();
+  add(Array.from({ length: 5 }, () => [600, 800]));
+  vi.advanceTimersByTime(2000);
 });
 
 afterEach(() => {
@@ -94,7 +129,6 @@ describe('the current page', () => {
     const id = ids()[2];
     scrollTo(topOf(id) + 80);
     hidden = true;
-    viewer.el.scrollTop = 0;
     app.store.movePages([ids()[0]], 4);
     expect(viewer.currentPageId).toBe(id);
     hidden = false;
@@ -119,5 +153,88 @@ describe('the current page', () => {
     viewer.layout();
     expect(viewer.scale).toBeCloseTo(0.5);
     expect(viewer.el.scrollTop).toBeCloseTo(topOf(id) + 50);
+  });
+
+  it('is the page that gets turned, however often and wherever the view is', () => {
+    const wrong: string[] = [];
+    for (let y = 0; y <= viewer.el.scrollHeight - 600; y += 23) {
+      scrollTo(y);
+      const from = viewer.el.scrollTop;
+      const id = viewer.currentPageId!;
+      for (const turn of [90, 180]) {
+        app.store.rotatePages([viewer.currentPageId!], 90);
+        vi.advanceTimersByTime(2000);
+        if (viewer.currentPageId !== id || app.store.page(id)!.rotate !== turn) wrong.push(`${y}: turn ${turn}`);
+      }
+      const view = [viewer.el.scrollTop, viewer.el.scrollTop + 600];
+      if (view[1] < topOf(id) + 1 || view[0] > topOf(id) + viewer.pageView(id)!.el.offsetHeight - 1) wrong.push(`${y}: out of sight`);
+      app.store.undo();
+      app.store.undo();
+      vi.advanceTimersByTime(2000);
+      if (Math.abs(viewer.el.scrollTop - from) > 1) wrong.push(`${y}: undo went to ${viewer.el.scrollTop}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('is the next page that is left when several are deleted', () => {
+    const all = ids();
+    scrollTo(topOf(all[2]) + 80);
+    app.store.removePages(all.slice(0, 3));
+    expect(viewer.currentPageId).toBe(all[3]);
+    app.store.undo();
+    scrollTo(topOf(all[4]) + 80);
+    app.store.removePages(all.slice(3));
+    expect(viewer.currentPageId).toBe(all[2]);
+  });
+
+  it('can be a first or last page that is too short to fill much of the view', () => {
+    replace([[600, 150], [600, 800], [600, 800], [600, 150]]);
+    scrollTo(0);
+    expect(viewer.currentPageIndex()).toBe(0);
+    scrollTo(99999);
+    expect(viewer.currentPageIndex()).toBe(3);
+    viewer.goToPage(1);
+    vi.advanceTimersByTime(2000);
+    viewer.goToPage(3);
+    vi.advanceTimersByTime(3000);
+    expect(viewer.currentPageIndex()).toBe(3);
+  });
+});
+
+describe('a jump to a page', () => {
+  it('shows the page it is going to, not the ones on the way', () => {
+    const seen: string[] = [];
+    viewer.on('page', (id) => seen.push(id));
+    viewer.goToPage(4);
+    vi.advanceTimersByTime(3000);
+    expect(seen).toEqual([ids()[4]]);
+    expect(viewer.el.scrollTop).toBe(topOf(ids()[4]) - 12);
+  });
+
+  it('arrives even when the pages change size on the way', () => {
+    viewer.goToPage(3);
+    vi.advanceTimersByTime(60);
+    width = 348; // half the scale, as when a sidebar opens or a scroll bar appears
+    viewer.layout();
+    vi.advanceTimersByTime(3000);
+    expect(viewer.currentPageIndex()).toBe(3);
+    expect(viewer.el.scrollTop).toBeCloseTo(topOf(ids()[3]) - 6);
+  });
+
+  it('gives way when the person scrolls', () => {
+    viewer.goToPage(4);
+    vi.advanceTimersByTime(100);
+    viewer.el.dispatchEvent(new WheelEvent('wheel'));
+    viewer.el.scrollTop = topOf(ids()[1]);
+    vi.advanceTimersByTime(100);
+    expect(viewer.currentPageIndex()).toBe(1);
+  });
+
+  it('goes by where it stopped when something else cut it short', () => {
+    viewer.goToPage(4);
+    vi.advanceTimersByTime(100);
+    viewer.el.scrollTop = topOf(ids()[1]);
+    vi.advanceTimersByTime(3000);
+    expect(viewer.currentPageIndex()).toBe(1);
   });
 });

@@ -46,6 +46,8 @@ export class OrganizeView implements SelectionHost {
   private sel = new Set<string>();
   private anchor: string | null = null;
   private lastTap: { id: string | null; t: number } = { id: null, t: 0 };
+  /** The page that was selected when the view opened, until the person selects one. */
+  private preselected: string | null = null;
   private focusId: string | null = null;
   private shown = false;
   private dirty = true;
@@ -171,7 +173,10 @@ export class OrganizeView implements SelectionHost {
     this.rebuild();
     if (!this.sel.size) {
       const cur = app.viewer?.currentPageId;
-      if (cur && app.store.page(cur)) this.select([cur], cur);
+      if (cur && app.store.page(cur)) {
+        this.select([cur], cur);
+        this.preselected = cur;
+      }
     }
     document.addEventListener('keydown', this.onKey, true);
     requestAnimationFrame(() => {
@@ -495,6 +500,7 @@ export class OrganizeView implements SelectionHost {
       this.onTouchDown(e);
       return;
     }
+    this.preselected = null;
     this.root.classList.remove('kbd');
     this.scroll.focus({ preventScroll: true });
     const id = this.tileAt(e.target);
@@ -627,6 +633,9 @@ export class OrganizeView implements SelectionHost {
       this.openPage(id!);
       return;
     }
+    // The current page is selected when the view opens. Nobody chose it, so the first tap starts over.
+    if (this.sel.size === 1 && this.sel.has(this.preselected!)) this.sel.clear();
+    this.preselected = null;
     if (!id) this.sel.clear();
     else if (this.sel.has(id)) this.sel.delete(id);
     else this.sel.add(id);

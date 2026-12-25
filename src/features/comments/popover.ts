@@ -131,11 +131,17 @@ export class ThreadPopover {
     this.reposition();
     const f = opts.focus;
     if (f) {
-      requestAnimationFrame(() => {
-        if (!this.el) return;
+      const focus = () => {
         const t = f === 'reply' ? this.reply : this.text;
         t.focus({ preventScroll: true });
         if (f === 'text') t.setSelectionRange(t.value.length, t.value.length);
+      };
+      // An iPad shows its keyboard only for a focus made during the tap itself. Focus again after it, because a
+      // mouse press moves the focus to the page.
+      focus();
+      requestAnimationFrame(() => {
+        if (!this.el || this.objId !== id) return;
+        focus();
         this.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       });
     }

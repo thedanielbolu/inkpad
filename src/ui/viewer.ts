@@ -57,6 +57,10 @@ export interface PressTarget {
 
 const GAP = 16;
 const PAD = 24;
+/** The page that crosses this height of the view is the current one. */
+const LINE = 0.35;
+/** Longest smooth scroll to expect from a browser. */
+const JUMP_MS = 1500;
 const MAX_CANVAS_PIXELS = 16_777_216;
 
 /** Scale point-based geometry of an object from one box to another. */
@@ -89,6 +93,14 @@ export class Viewer extends Emitter<ViewerEvents> {
   private dragEnd: (() => void) | null = null;
   /** How far the view is scrolled past the top of the current page, to keep the place when things move. */
   private pageOffset = 0;
+  /**
+   * Where the last jump or relayout put the view. Until the person scrolls away from there, the current page
+   * stays as it was chosen: turning, adding or deleting pages must not hand its place to a neighbour.
+   */
+  private placedTop: number | null = null;
+  /** A smooth jump may be on its way until then. */
+  private jumpEnds = 0;
+  private jumpTimer: ReturnType<typeof setTimeout> | undefined;
   /** Scale the pages were last laid out at. */
   private placedScale = 0;
   /** Another view covered this one, so the scroll position has to be put back. */
@@ -104,8 +116,8 @@ export class Viewer extends Emitter<ViewerEvents> {
     const st = app.store;
     st.on('doc', () => {
       this.zoomMode = 'fit-width';
-      this.currentPageId = null;
-      this.pageOffset = 0;
+      this.currentPageId = this.placedTop = null;
+      this.pageOffset = this.jumpEnds = 0;
       this.rebuild();
       this.el.scrollTop = 0;
       this.updateCurrentPage();
@@ -122,6 +134,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     new ResizeObserver(debounce(() => this.layout(), 60)).observe(this.el);
     this.el.addEventListener('scroll', throttleRaf(() => this.updateCurrentPage()), { passive: true });
     this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.el.addEventListener('pointerdown', () => (this.jumpEnds = 0), true);
     this.pagesEl.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     this.pagesEl.addEventListener('pointermove', (e) => this.onHover(e));
     this.pagesEl.addEventListener('contextmenu', (e) => this.onContextMenu(e));
@@ -143,9 +156,13 @@ export class Viewer extends Emitter<ViewerEvents> {
     const pages = this.app.store.pages;
     const keep = new Set(pages.map((p) => p.id));
     if (this.currentPageId && !keep.has(this.currentPageId)) {
-      // The current page is going away: stay at the same spot, on the page that takes its place.
-      const at = Array.from(this.pagesEl.children).findIndex((el) => (el as HTMLElement).dataset.pageId === this.currentPageId);
-      this.currentPageId = pages[clamp(at, 0, pages.length - 1)]?.id ?? null;
+      // The current page is going away: stay at the same spot, on the page that takes its place. That is the one
+      // now at its number, or the next one that is left when pages before it went too.
+      const old = Array.from(this.pagesEl.children, (el) => (el as HTMLElement).dataset.pageId!);
+      const at = Math.max(0, old.indexOf(this.currentPageId));
+      const left = old.slice(at + 1).find((id) => keep.has(id));
+      const next = left ? pages.findIndex((p) => p.id === left) : pages.length - 1;
+      this.currentPageId = pages[Math.min(at, next)]?.id ?? null;
     }
     for (const [id, pv] of this.views) {
       if (!keep.has(id)) {
@@ -175,13 +192,20 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   /** Scroll back to where the view was on the current page. `grow` is the change in zoom since then. */
   private keepPlace(grow = 1) {
+    this.pageOffset *= grow;
     if (this.isHidden()) {
       this.revealOnShow = true;
       return;
     }
     this.revealOnShow = false;
     const pv = this.currentPageId ? this.views.get(this.currentPageId) : undefined;
-    if (pv) this.el.scrollTop = pv.el.offsetTop + this.pageOffset * grow;
+    if (pv) {
+      // A page that got shorter, such as by turning it, has to stay in view.
+      const line = this.el.clientHeight * LINE;
+      this.el.scrollTop = pv.el.offsetTop + clamp(this.pageOffset, 1 - line, pv.el.offsetHeight + GAP - 1 - line);
+      this.placedTop = this.el.scrollTop;
+      this.jumpEnds = 0;
+    }
     this.updateCurrentPage();
   }
 
@@ -601,16 +625,24 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   private updateCurrentPage() {
     if (this.isHidden()) return; // nothing has a position, so every page would seem to be at the top
-    const top = this.el.scrollTop + this.el.clientHeight * 0.35;
-    let at: PageView | undefined;
-    // Go by the document's order: `views` keeps the order in which pages were first shown.
-    for (const p of this.app.store.pages) {
-      const pv = this.views.get(p.id);
-      if (!pv) continue;
-      if (at && pv.el.offsetTop > top) break;
-      at = pv;
+    const { scrollTop, clientHeight, scrollHeight } = this.el;
+    if (this.placedTop !== null) {
+      if (performance.now() < this.jumpEnds || Math.abs(scrollTop - this.placedTop) < 2) return;
+      this.placedTop = null;
     }
-    this.pageOffset = at ? this.el.scrollTop - at.el.offsetTop : 0;
+    // Go by the document's order: `views` keeps the order in which pages were first shown.
+    const pages = this.app.store.pages.flatMap((p) => this.views.get(p.id) ?? []);
+    let at: PageView | undefined = pages[0];
+    // The first and last pages can be too short to reach the line.
+    const end = scrollHeight - clientHeight;
+    if (end > 0 && scrollTop >= end - 1) at = pages.at(-1);
+    else if (scrollTop > 0) {
+      for (const pv of pages) {
+        if (pv.el.offsetTop > scrollTop + clientHeight * LINE) break;
+        at = pv;
+      }
+    }
+    this.pageOffset = at ? scrollTop - at.el.offsetTop : 0;
     const cur = at?.id ?? null;
     if (cur !== this.currentPageId) {
       this.currentPageId = cur;
@@ -631,11 +663,17 @@ export class Viewer extends Emitter<ViewerEvents> {
       top = pv.el.offsetTop + (c.y - r.top) - this.el.clientHeight * 0.25;
     }
     this.currentPageId = page.id;
-    const covered = this.isHidden();
-    this.pageOffset = (covered ? top : Math.max(0, top)) - pv.el.offsetTop;
+    this.pageOffset = top - pv.el.offsetTop;
     // Nothing can scroll while another view covers this one: go there when it is shown again.
-    if (covered) this.revealOnShow = true;
-    else this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
+    if (this.isHidden()) this.revealOnShow = true;
+    else {
+      this.placedTop = clamp(top, 0, Math.max(0, this.el.scrollHeight - this.el.clientHeight));
+      this.jumpEnds = o.instant ? 0 : performance.now() + JUMP_MS;
+      clearTimeout(this.jumpTimer);
+      // If something else stopped the jump half way, go by where it stopped.
+      if (!o.instant) this.jumpTimer = setTimeout(() => this.updateCurrentPage(), JUMP_MS + 20);
+      this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
+    }
     this.emit('page', page.id);
   }
 
@@ -657,20 +695,16 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   setZoom(z: 'fit-width' | 'fit-page' | number, anchor?: { cx: number; cy: number }) {
     const before = anchor ? this.pageAt(anchor.cx, anchor.cy) : null;
-    const curId = this.currentPageId;
-    const curPv = curId ? this.views.get(curId) : undefined;
-    const relTop = curPv ? (this.el.scrollTop - curPv.el.offsetTop) / Math.max(1, curPv.el.offsetHeight) : 0;
     if (typeof z === 'number') {
       this.zoomMode = 'custom';
       this.scale = clamp(z, 0.1, 8);
     } else this.zoomMode = z;
-    this.layout();
+    this.layout(); // stays at the same spot on the current page
     if (before && anchor) {
       const after = this.pageToClient(before.pv, before.x, before.y);
       this.el.scrollTop += after.y - anchor.cy;
       this.el.scrollLeft += after.x - anchor.cx;
-    } else if (curPv) {
-      this.el.scrollTop = curPv.el.offsetTop + relTop * curPv.el.offsetHeight;
+      this.updateCurrentPage();
     }
   }
 
@@ -692,6 +726,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     const after = this.pageToClient(pv, before.x, before.y);
     this.el.scrollTop += after.y - toY;
     this.el.scrollLeft += after.x - toX;
+    this.updateCurrentPage();
   }
 
   zoomBy(factor: number, anchor?: { cx: number; cy: number }) {
@@ -699,6 +734,7 @@ export class Viewer extends Emitter<ViewerEvents> {
   }
 
   private onWheel(e: WheelEvent) {
+    this.jumpEnds = 0;
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
