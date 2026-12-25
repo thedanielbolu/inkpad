@@ -11,13 +11,15 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-21 by Astra.
+Last updated 2026-12-24 by Claude.
 
-- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
-  `feature/round-three` is at v0.4.0. Typecheck, all 376 tests and the build pass.
-  `main` stays at v0.3.0.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and this branch's README.
+- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
+  at the owner's request.
+- `feature/ipad-touch` adds touch and stylus support for iPad, for both looks. It is the first step towards an
+  iPad app. It is paused, with no pull request yet. Typecheck, all 434 tests and the build pass. The log
+  lists what is left.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was deployed
+  before the touch work, so it doesn't have it yet. Both Mac downloads are linked from the start screen and the README.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -29,20 +31,26 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `feature/ipad-touch` | iPad touch support: `src/ui/viewer.ts`, `src/ui/shell.ts`, `src/styles/`, and touch fixes in feature CSS | 2026-12-24 |
 
 ## Next up
 
-1. Review PR #4. Leave the merge decision to the owner.
-2. Set up a Developer ID Application certificate with its private key and a `notarytool`
+1. Finish `feature/ipad-touch` (see the log) and open a pull request. Leave the merge decision to the owner.
+   After a merge, ask the owner before running `pages.yml` from `main` to put touch support on the public site.
+2. Try the branch on a real iPad in Safari, with a finger, an Apple Pencil and the on-screen keyboard.
+3. Wrap the web build in an iPad app with Capacitor. This needs Xcode and an Apple Developer membership. Opening
+   and saving in the Files app, sharing and printing need native code, behind `src/core/platform.ts`.
+4. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+5. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
+6. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
 
 ## Not tested
 
+- Touch on a real iPad or iPhone, including Apple Pencil and Scribble, the on-screen keyboard, selecting text by
+  touch and hold, and saving from Safari. Tests so far send touch events to Chromium, and made-up pointer events
+  to WebKit on a Mac. Also OCR in WebKit.
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
@@ -70,16 +78,37 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 - The name is InkPad by Nidelabs, app id `com.nidelabs.inkpad`. A web search found no registered "InkPad"
   trademark, but other apps use the name. A proper trademark search is still needed before selling it.
+- The iPad app will wrap this web build. It won't be a separate Swift app. iPad comes first, then iPhone.
+- `src/ui/touch.ts` decides what a finger means before the viewer sees it. The mouse path stays as it was.
 - Mercury applies to the Mac app only. The web build keeps its own look for now. Open `/?ui=mercury` on
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - Files stay on the user's device. The one network request is the OCR language download.
 - GitHub Pages is public at the owner’s request. Deploy manually with `pages.yml`. Only
-  `main` may deploy by default. It is behind the live site until PR #4 merges.
+  `main` may deploy by default.
 
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support for iPad, paused
+
+- Merged PR #4 at the owner's request. Paused this branch at `e8b355f` so the owner can make room for Xcode.
+- One finger scrolls or uses the tool, two fingers scroll and zoom, and a stylus draws. Touch and hold opens
+  menus, and a bar beside the selection has the common actions. Layouts go down to phone width. The touch
+  model is in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Fixed on every platform: after pages were moved, 0.4.0 showed the wrong page number and lost the reader's place.
+- A review of the first version found 13 problems, all fixed. A second one, of `b40f375`, was stopped. Its half on
+  page position reported four problems, fixed but not checked by anyone else. Its half on touch is missing.
+- On `e8b355f`: `npm run typecheck`, `npm test` (434/434) and `vite build`. Also 68,000 random steps through the
+  page tracking. No wrong page was turned and no current page was out of sight. Six flagged cases are still to be
+  looked at: five where the view left the top after a resize, one with no current page after several undos.
+- On earlier commits of this branch, `b40f375` to `73cb5cf`: 42 checks with real touch and stylus events in
+  Chromium at six sizes, 19 with a mouse, screenshots against 0.4.0, Safari's engine on a Mac, and the Mac app
+  run from source. Failures were fixed, or were the test's own, and passed when run again. The scripts are not
+  in this repository.
+- Left: the six flagged cases, a review of the touch code, all of those checks again on the final code, and the
+  pull request.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads
 
