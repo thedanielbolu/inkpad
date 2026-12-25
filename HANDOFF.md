@@ -11,13 +11,14 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-24 by Claude.
+Last updated 2026-12-25 by Claude.
 
 - `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
   at the owner's request.
 - `feature/ipad-touch` adds touch and stylus support for iPad, for both looks. It is the first step towards an
-  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open and ready for review.
-  Typecheck, all 457 tests and the build pass.
+  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open, but **not ready to
+  merge**: Safari in the iPad simulator showed problems with saving, the pen and the keyboard. See Known problems.
+  Typecheck, all 457 tests and the build passed on 2026-12-24. The code hasn't changed since.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was deployed
   before the touch work, so it doesn't have it yet. Both Mac downloads are linked from the start screen and the README.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
@@ -34,11 +35,12 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. Review [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). Leave the merge decision to the owner. After a
+1. Fix the iPad problems under Known problems on `feature/ipad-touch`, saving first. Add tests and check each one again
+   in the simulator. Then review [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). Leave the merge decision to the owner. After a
    merge, ask the owner before running `pages.yml` from `main` to put touch support on the public site.
 2. Try the branch on a real iPad in Safari, with a finger, an Apple Pencil and the on-screen keyboard.
-3. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 is installed. It still needs an iPad simulator, and
-   an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
+3. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+   needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
 4. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
@@ -49,15 +51,33 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Not tested
 
-- Touch on a real iPad or iPhone, including Apple Pencil and Scribble, the on-screen keyboard, selecting text by
-  touch and hold, and saving from Safari. Tests so far send touch events to Chromium, and made-up pointer events
-  to WebKit on a Mac. Also OCR in WebKit.
+- Touch on a real iPad or iPhone, including Apple Pencil, resting a palm and Scribble. OCR in WebKit.
+- In the iPad simulator: Compare, turning the iPad, printing, dark mode and the Mercury look.
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
 ## Known problems
+
+Found in Safari on the iPad simulator (iPad Air 11-inch, iOS 27.3), none fixed yet. "Tried" means it worked when
+patched into the open page. It is not in the code.
+
+- **Download replaces InkPad with the PDF** and saves nothing. Safari opens PDF links even straight from a tap. Going
+  back brings the edits back, slowly. Tried: type `application/octet-stream` in `download()` in `src/core/platform.ts`.
+  Safari then asks to download, InkPad stays open and the PDF lands in Files.
+- **Split, and Extract to separate files, save only the last file**, but InkPad counts them all. Extract with "Delete the
+  pages" would then remove pages that were never saved. Idea, not tried: one zip on iPad and iPhone.
+- **Pen curves come out almost straight.** Safari bundles moves, and `src/features/draw/index.ts` reads only the main
+  event. Use `getCoalescedEvents()` as `src/features/fillsign/pad.ts` does. Check the eraser too.
+- **No keyboard for the next text box** after closing the keyboard with its own key. Tried: on `touchend`, focus
+  the field again when `document.hasFocus()` is false.
+- **No keyboard for a new sticky note**, probably because its field is focused twice. Tried: skip the second focus.
+- **The toolbar slides out of view** while typing low on a page, because Safari moves the whole window. Tried: scroll the
+  window back to 0 and let `watchKeyboard()` in `src/ui/touch.ts` move the page.
+- Smaller: closing the keyboard doesn't finish the text until the next tap, and the start screen offers the Mac downloads.
+
+Everywhere:
 
 - Visual Compare checks the first 100 page positions. A deletion can shift all later visual
   comparisons. Text Compare aligns repeated headings, but identical pages can remain ambiguous.
@@ -91,6 +111,16 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-25 · Claude · `feature/ipad-touch` · Tested in the iPad simulator, fixes still to do
+
+- Ran the build of this branch in Safari on the iPad simulator, in portrait and the web look. No code changed, so I
+  didn't run typecheck, the tests or the build again.
+- Worked: opening from Files, scrolling, pinching, highlighting, touch and hold on text and on items, typing in a form
+  field, Add text with Bold, drawing, placing, moving and resizing a signature, moving pages in Organize, and
+  two-finger scrolling with the pen.
+- Didn't work: saving, pen curves and the keyboard in some cases. Details and what I tried are in Known problems.
+- Left: the fixes, their tests, and the simulator checks listed under Not tested. Stopped at a usage limit.
 
 ### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support ready for review
 
