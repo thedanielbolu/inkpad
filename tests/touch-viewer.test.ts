@@ -43,6 +43,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute('data-touch');
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -81,12 +82,22 @@ describe('small items on a touch screen', () => {
     expect(way('e')).toEqual([1, 0]);
   });
 
-  it('grow by as much as the finger moves, wherever it took hold of the handle', () => {
+  it.each(['touch', 'mouse'])('grow by as much as the pointer moves, wherever it took hold of the handle (%s)', (kind) => {
+    document.documentElement.setAttribute('data-touch', ''); // an iPad can have a trackpad too
     const id = idOf(add({}));
     app.store.select([id]);
-    send('pointerdown', 134, 138, handle(id, 'se'));
-    send('pointermove', 164, 168, document.body);
-    send('pointerup', 164, 168, document.body);
+    send('pointerdown', 134, 138, handle(id, 'se'), kind);
+    send('pointermove', 164, 168, document.body, kind);
+    send('pointerup', 164, 168, document.body, kind);
+    expect(app.store.obj(id)).toMatchObject({ x: 100, y: 100, w: 44, h: 44 });
+  });
+
+  it('follow the pointer on a computer, as before', () => {
+    const id = idOf(add({}));
+    app.store.select([id]);
+    send('pointerdown', 116, 116, handle(id, 'se'), 'mouse');
+    send('pointermove', 144, 144, document.body, 'mouse');
+    send('pointerup', 144, 144, document.body, 'mouse');
     expect(app.store.obj(id)).toMatchObject({ x: 100, y: 100, w: 44, h: 44 });
   });
 });

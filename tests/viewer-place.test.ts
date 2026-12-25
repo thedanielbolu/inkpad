@@ -254,8 +254,10 @@ describe('turning an iPad, or resizing the window', () => {
         landscape();
         expect(top().page).toBe(from.page);
         expect(top().y).toBeCloseTo(from.y, 0);
-        // The page number goes by what is in view now.
-        expect(topOf(viewer.currentPageId!)).toBeLessThanOrEqual(viewer.el.scrollTop + height * 0.35);
+        // Whatever the page number says is in view.
+        const page = viewer.pageView(viewer.currentPageId!)!.el;
+        const seen = Math.min(page.offsetTop + page.offsetHeight, viewer.el.scrollTop + height) - Math.max(page.offsetTop, viewer.el.scrollTop);
+        expect(seen).toBeGreaterThan(height * 0.35 - 20);
         portrait();
       }
       expect(top().y).toBeCloseTo(from.y, 0);
@@ -280,6 +282,23 @@ describe('turning an iPad, or resizing the window', () => {
     expect(viewer.currentPageIndex()).toBe(4);
     landscape();
     expect(viewer.el.scrollTop).toBeCloseTo(from, 0);
+  });
+
+  it.each(['jumped to', 'scrolled to'])('keeps the page number of a slide that was %s near the end', (how) => {
+    replace(Array.from({ length: 12 }, () => [600, 338]));
+    if (how === 'jumped to') viewer.goToPage(10, { instant: true });
+    else scrollTo(topOf(ids()[10]) - 200);
+    vi.advanceTimersByTime(100);
+    expect(viewer.currentPageIndex()).toBe(10);
+    for (const size of [900, 600, 1009, 600]) {
+      height = size;
+      // The browser moves the view when it can not be scrolled as far any more, and reports that as a scroll.
+      viewer.el.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(60);
+      viewer.layout();
+      vi.advanceTimersByTime(100);
+      expect(viewer.currentPageIndex()).toBe(10);
+    }
   });
 
   it('never leaves the current page out of sight', () => {

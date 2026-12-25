@@ -13,7 +13,7 @@ import { moveObjPoints } from '../core/store';
 import type { Obj, Page, Rect } from '../core/types';
 import { contextMenu, h } from '../core/ui';
 import { clamp, debounce, rectFromPoints, rectsIntersect, throttleRaf, unionRects } from '../core/util';
-import { TouchInput, isDirect } from './touch';
+import { TouchInput, isDirect, touchActive } from './touch';
 
 export interface PageView {
   id: string;
@@ -213,16 +213,16 @@ export class Viewer extends Emitter<ViewerEvents> {
     const d = this.pageOffset;
     this.pageOffset = d > 0 ? d * grow : d < -gap ? (d + gap) * grow - gap : d;
     const goal = offsetTop + this.pageOffset;
-    let to = goal;
-    if (this.chosen) {
-      // It stays the current page, so a good part of it has to be in view, even if turning made it shorter.
-      const part = Math.min(offsetHeight, el.clientHeight * LINE);
-      to = clamp(goal, offsetTop + part - el.clientHeight, offsetTop + offsetHeight + GAP - 1 - part);
-    }
+    // A page counts as in view while a good part of it is.
+    const part = Math.min(offsetHeight, el.clientHeight * LINE);
+    const lowest = offsetTop + part - el.clientHeight, highest = offsetTop + offsetHeight + GAP - 1 - part;
+    // A page that was chosen stays current, so it has to stay in view, even if turning made it shorter.
+    const to = this.chosen ? clamp(goal, lowest, highest) : goal;
     if (Math.abs(el.scrollTop - to) >= 1) el.scrollTop = to;
     this.seenTop = el.scrollTop;
     this.jumpEnds = 0;
-    if (this.chosen) return;
+    // Nobody scrolled, so the page number stays too, unless another page has taken over the view.
+    if (this.chosen || (this.seenTop > lowest - 1 && this.seenTop < highest + 1)) return;
     const at = this.pageInView()!;
     this.pageOffset = goal - at.offsetTop;
     this.setPage(at.dataset.pageId!);
@@ -1056,9 +1056,10 @@ export class Viewer extends Emitter<ViewerEvents> {
     const before = store.checkpoint();
     const orig = structuredClone(o);
     const from: Rect = { x: o.x, y: o.y, w: o.w, h: o.h };
-    // A finger can land well beside the handle. Go by how far it moves, or the item would jump to it.
+    // A finger can land well beside the handle, and small items have theirs further out on touch screens, for a
+    // trackpad as well. Go by how far the pointer moves, or the item would jump to it.
     const off = { x: 0, y: 0 };
-    if (isDirect(ev)) {
+    if (isDirect(ev) || touchActive()) {
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       const at = type?.handles?.(o).find((hd) => hd.id === handle);
       off.x = p.x - (at?.x ?? (handle.includes('w') ? o.x : handle.includes('e') ? o.x + o.w : p.x));
