@@ -176,6 +176,38 @@ describe('the current page', () => {
     expect(wrong).toEqual([]);
   });
 
+  it('is known, and kept in place, before the browser has reported a scroll', () => {
+    const all = ids();
+    viewer.el.scrollTop = topOf(all[2]) + 80; // the event is still to come: the browser is busy
+    expect(viewer.currentPageId).toBe(all[2]);
+    viewer.el.scrollTop = topOf(all[3]) + 80;
+    app.store.rotatePages([all[0]], 180);
+    expect(viewer.currentPageId).toBe(all[3]);
+    expect(viewer.el.scrollTop).toBe(topOf(all[3]) + 80);
+    viewer.el.scrollTop = topOf(all[1]) + 50;
+    app.store.removePages([all[1]]);
+    expect(viewer.currentPageId).toBe(all[2]);
+    expect(viewer.el.scrollTop).toBe(topOf(all[2]) + 50);
+    viewer.el.scrollTop = topOf(all[3]) + 100;
+    width = 348; // half the scale
+    viewer.layout();
+    expect(viewer.currentPageId).toBe(all[3]);
+    expect(viewer.el.scrollTop).toBeCloseTo(topOf(all[3]) + 50);
+  });
+
+  it('starts at the top of the next document, and never names a page that is gone', () => {
+    scrollTo(topOf(ids()[3]) + 80);
+    const named: (boolean | undefined)[] = [];
+    viewer.on('page', (id) => named.push(!!app.store.page(id)));
+    app.store.removePages([ids()[3]]);
+    app.store.emit('doc'); // as opening another file does, at the end
+    vi.advanceTimersByTime(2000);
+    expect(viewer.currentPageIndex()).toBe(0);
+    expect(viewer.el.scrollTop).toBe(0);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named).not.toContain(false);
+  });
+
   it('is the next page that is left when several are deleted', () => {
     const all = ids();
     scrollTo(topOf(all[2]) + 80);
@@ -221,13 +253,33 @@ describe('a jump to a page', () => {
     expect(viewer.el.scrollTop).toBeCloseTo(topOf(ids()[3]) - 6);
   });
 
-  it('gives way when the person scrolls', () => {
+  it.each([new WheelEvent('wheel'), new KeyboardEvent('keydown', { key: ' ' }), new Event('pointerdown')])('gives way when the person scrolls (%#)', (input) => {
     viewer.goToPage(4);
     vi.advanceTimersByTime(100);
-    viewer.el.dispatchEvent(new WheelEvent('wheel'));
+    viewer.el.dispatchEvent(input);
     viewer.el.scrollTop = topOf(ids()[1]);
-    vi.advanceTimersByTime(100);
     expect(viewer.currentPageIndex()).toBe(1);
+  });
+
+  it('is over once it has arrived', () => {
+    viewer.goToPage(4);
+    vi.advanceTimersByTime(SMOOTH_MS + 40);
+    viewer.el.scrollTop = topOf(ids()[1]); // such as with the scroll bar
+    expect(viewer.currentPageIndex()).toBe(1);
+    viewer.goToPage(2, { instant: true });
+    viewer.goToPage(2); // already there
+    vi.advanceTimersByTime(40);
+    viewer.el.scrollTop = topOf(ids()[0]);
+    expect(viewer.currentPageIndex()).toBe(0);
+  });
+
+  it('counts on from the page it is going to', () => {
+    for (let i = 0; i < 3; i++) {
+      viewer.goToPage(viewer.currentPageIndex() + 1);
+      vi.advanceTimersByTime(60);
+    }
+    vi.advanceTimersByTime(3000);
+    expect(viewer.currentPageIndex()).toBe(3);
   });
 
   it('goes by where it stopped when something else cut it short', () => {
