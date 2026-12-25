@@ -210,6 +210,14 @@ describe('the current page', () => {
     expect(named).not.toContain(false);
   });
 
+  it('is found again when a document that was emptied gets its pages back', () => {
+    const all = ids();
+    app.store.undo(); // takes back that the pages were added
+    expect(viewer.currentPageId).toBe(null);
+    app.store.redo();
+    expect(viewer.currentPageId).toBe(all[0]);
+  });
+
   it('is the next page that is left when several are deleted', () => {
     const all = ids();
     scrollTo(topOf(all[2]) + 80);
@@ -325,7 +333,50 @@ describe('turning an iPad, or resizing the window', () => {
   });
 });
 
+describe('Fit Page', () => {
+  it('settles on one page when the sizes differ a lot', () => {
+    replace([...Array(6).fill([595, 842]), [3024, 2268], ...Array(6).fill([595, 842])] as [number, number][]);
+    const jumpy: string[] = [];
+    for (let y = 0; y < 13; y += 0.1) {
+      viewer.setZoom('fit-width');
+      vi.advanceTimersByTime(2000);
+      scrollTo((y / 13) * viewer.el.scrollHeight);
+      viewer.setZoom('fit-page');
+      const at = [viewer.scale, viewer.currentPageIndex(), viewer.el.scrollTop];
+      for (let i = 0; i < 4; i++) {
+        height = 600 - (i % 2) * 15; // the scroll bar below comes and goes
+        viewer.layout();
+        vi.advanceTimersByTime(60);
+      }
+      height = 600;
+      viewer.layout();
+      const now = [viewer.scale, viewer.currentPageIndex(), viewer.el.scrollTop];
+      if (now.some((v, i) => Math.abs(v - at[i]) > (i === 2 ? 40 : 0.02))) jumpy.push(`${y.toFixed(1)}: ${at} became ${now}`);
+    }
+    expect(jumpy).toEqual([]);
+  });
+});
+
 describe('a jump to a page', () => {
+  it('to something at the foot of it stays put when the pages are laid out again', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.offsetTop - viewer.el.scrollTop;
+      return { top, bottom: top + this.offsetHeight, left: 0, right: 600, width: 600, height: this.offsetHeight, x: 0, y: top } as DOMRect;
+    });
+    for (const y of [10, 400, 700, 760, 799]) {
+      viewer.goToPage(2, { y, instant: true });
+      vi.advanceTimersByTime(100);
+      const at = viewer.el.scrollTop;
+      viewer.layout();
+      expect(viewer.el.scrollTop).toBe(at);
+      expect(viewer.currentPageIndex()).toBe(2);
+      const down = topOf(ids()[2]) + y - at;
+      expect(down).toBeGreaterThan(100); // about a quarter of the way down the view
+      expect(down).toBeLessThan(230);
+    }
+    vi.restoreAllMocks();
+  });
+
   it('shows the page it is going to, not the ones on the way', () => {
     const seen: string[] = [];
     viewer.on('page', (id) => seen.push(id));

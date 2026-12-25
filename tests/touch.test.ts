@@ -299,6 +299,14 @@ describe('onTwoFingers', () => {
     expect(on.start).not.toHaveBeenCalled();
   });
 
+  it('leaves a stylus to scroll while the hand rests on the screen', () => {
+    const e: any = new Event('touchstart', { bubbles: true, cancelable: true });
+    e.touches = [{ identifier: 1, clientX: 300, clientY: 400, target: left }, { identifier: 2, clientX: 100, clientY: 100, target: left, touchType: 'stylus' }];
+    left.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(on.start).not.toHaveBeenCalled();
+  });
+
   it('does not mind a third finger', () => {
     send('touchstart', left, [[1, 100, 100, left], [2, 200, 100, left]]);
     send('touchstart', left, [[1, 100, 100, left], [2, 200, 100, left], [3, 0, 0, left]]);

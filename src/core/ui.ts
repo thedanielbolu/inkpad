@@ -63,8 +63,8 @@ export function onTwoFingers(el: HTMLElement, on: { start(x: number, y: number):
   };
   el.addEventListener('touchstart', (e) => {
     const fingers = Array.from(e.touches).filter((t) => el.contains(t.target as Node) || !(t.target as Node).isConnected);
-    // Not cancelable means the browser is already scrolling with the first finger.
-    if (from || fingers.length !== 2 || !e.cancelable) return;
+    // Not cancelable means the browser is already scrolling with the first finger. Next to a stylus it is a resting hand.
+    if (from || fingers.length !== 2 || !e.cancelable || Array.from(e.touches).some((t) => (t as any).touchType === 'stylus')) return;
     e.preventDefault();
     from = { ids: fingers.map((t) => t.identifier), ...place(fingers) };
     // The events go to the elements that were touched, even after a redraw has taken those off the page.

@@ -200,6 +200,14 @@ export class Viewer extends Emitter<ViewerEvents> {
     if (this.pageId) this.emit('page', this.pageId);
   }
 
+  /** The scroll positions at which a good part of a page is in view. */
+  private inView(pv: PageView): [lowest: number, highest: number] {
+    const { offsetTop, offsetHeight } = pv.el;
+    const { clientHeight } = this.el;
+    const part = Math.min(offsetHeight, clientHeight * LINE);
+    return [offsetTop + part - clientHeight, offsetTop + offsetHeight + GAP - 1 - part];
+  }
+
   /** After the pages got `grow` times as large, or moved: put what was at the top of the view back there. */
   private keepPlace(grow: number) {
     this.revealOnShow = false;
@@ -209,22 +217,22 @@ export class Viewer extends Emitter<ViewerEvents> {
       return;
     }
     const { el } = this;
-    const { offsetTop, offsetHeight } = pv.el;
+    const { offsetTop } = pv.el;
     // The space above a page does not grow with it.
     const gap = pv.el.previousElementSibling ? GAP : Infinity;
     const d = this.pageOffset;
     this.pageOffset = d > 0 ? d * grow : d < -gap ? (d + gap) * grow - gap : d;
     const goal = offsetTop + this.pageOffset;
-    // A page counts as in view while a good part of it is.
-    const part = Math.min(offsetHeight, el.clientHeight * LINE);
-    const lowest = offsetTop + part - el.clientHeight, highest = offsetTop + offsetHeight + GAP - 1 - part;
-    // A page that was chosen stays current, so it has to stay in view, even if turning made it shorter.
-    const to = this.chosen ? clamp(goal, lowest, highest) : goal;
+    const [lowest, highest] = this.inView(pv);
+    // A page that was chosen stays current, so it has to stay in view, even if turning made it shorter. So does the
+    // one that Fit Page has just fitted: with its neighbour as the current page, the next relayout would fit that one.
+    const stays = this.chosen || this.zoomMode === 'fit-page';
+    const to = stays ? clamp(goal, lowest, highest) : goal;
     if (Math.abs(el.scrollTop - to) >= 1) el.scrollTop = to;
     this.seenTop = el.scrollTop;
     this.jumpEnds = 0;
     // Nobody scrolled, so the page number stays too, unless another page has taken over the view.
-    if (this.chosen || (this.seenTop > lowest - 1 && this.seenTop < highest + 1)) return;
+    if (stays || (this.seenTop > lowest - 1 && this.seenTop < highest + 1)) return;
     const at = this.pageInView()!;
     this.pageOffset = goal - at.offsetTop;
     this.setPage(at.dataset.pageId!);
@@ -664,7 +672,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     // While another view covers this one nothing has a position, and right after that the old one is yet to be put back.
     if (this.revealOnShow || this.isHidden()) return;
     const { scrollTop, scrollHeight, clientHeight } = this.el;
-    if (this.seenTop !== null) {
+    if (this.pageId && this.seenTop !== null) {
       // When the view grows at the end of the document, the browser moves it up. Nobody scrolled.
       const there = Math.abs(scrollTop - Math.min(this.seenTop, scrollHeight - clientHeight)) < 2;
       if (there) this.jumpEnds = 0;
@@ -680,17 +688,19 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** The page a third of the way down the view. Goes by the screen: the store can already be ahead of it. */
   private pageInView(): HTMLElement | undefined {
     const { scrollTop, clientHeight, scrollHeight } = this.el;
-    const pages = Array.from(this.pagesEl.children) as HTMLElement[];
+    const pages = this.pagesEl.children as HTMLCollectionOf<HTMLElement>;
+    const last = pages.length - 1;
     // The first and last pages can be too short to get there.
-    const end = scrollHeight - clientHeight;
-    if (end > 0 && scrollTop >= end - 1) return pages.at(-1);
-    let at: HTMLElement | undefined = pages[0];
-    if (scrollTop <= 0) return at;
-    for (const el of pages) {
-      if (el.offsetTop > scrollTop + clientHeight * LINE) break;
-      at = el;
+    if (scrollTop <= 0) return pages[0];
+    if (scrollTop >= scrollHeight - clientHeight - 1) return pages[last];
+    // Halve the range each time: this runs on every scroll, and a document can have thousands of pages.
+    let lo = 0, hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (pages[mid].offsetTop > scrollTop + clientHeight * LINE) hi = mid - 1;
+      else lo = mid;
     }
-    return at;
+    return pages[lo];
   }
 
   private setPage(id: string | null) {
@@ -710,6 +720,8 @@ export class Viewer extends Emitter<ViewerEvents> {
       const c = this.pageToClient(pv, o.x ?? 0, o.y);
       const r = pv.el.getBoundingClientRect();
       top = pv.el.offsetTop + (c.y - r.top) - this.el.clientHeight * 0.25;
+      // At the foot of a page, leave enough of that page in view for it to stay the current one.
+      if (!this.isHidden()) top = Math.min(top, this.inView(pv)[1]);
     }
     this.pageId = page.id;
     this.pageOffset = top - pv.el.offsetTop;
@@ -896,16 +908,22 @@ export class Viewer extends Emitter<ViewerEvents> {
     return page.objs.filter((o) => Math.min(o.w, o.h) * this.scale < 44 && this.app.registry.objectTypes.get(o.type)?.movable !== false);
   }
 
-  /** A fingertip covers more than a point: when it just misses a small item, look a little way around it. */
+  /** A fingertip covers more than a point: when it just misses a small item or a thin line, look a little way around it. */
   private hitNear(page: Page, x: number, y: number): Obj | null {
     const hit = this.hitTest(page.objs, x, y);
-    const small = hit ? [] : this.smallItems(page);
-    for (let i = 0; small.length && i < 16; i++) {
+    if (hit) return hit;
+    const small = this.smallItems(page);
+    // A drawn box or a pen drawing can be large, but only its line can be hit. Types like that test for it themselves.
+    const near = page.objs.filter((o) => {
+      const type = this.app.registry.objectTypes.get(o.type);
+      return small.includes(o) || (!!type?.hitTest && type.movable !== false);
+    });
+    for (let i = 0; near.length && i < 16; i++) {
       const r = (i < 8 ? 6 : 12) / this.scale, a = (i * Math.PI) / 4;
-      const near = this.hitTest(small, x + Math.cos(a) * r, y + Math.sin(a) * r);
-      if (near) return near;
+      const o = this.hitTest(near, x + Math.cos(a) * r, y + Math.sin(a) * r);
+      if (o) return o;
     }
-    return hit;
+    return null;
   }
 
   /** What a press lands on: the item, and its handle if it is on one. `near` allows for a finger that just misses. */
@@ -1162,7 +1180,8 @@ export class Viewer extends Emitter<ViewerEvents> {
     if (held && this.app.tool()?.textSelect && this.isTextTarget(pv, target)) return;
     e.preventDefault();
     const store = this.app.store;
-    const { x, y, hit } = this.pick(pv, e, held && this.app.tool()?.id === 'select');
+    const { x, y, hit: on, under } = this.pick(pv, e, held && this.app.tool()?.id === 'select');
+    const hit = (held && under) || on;
     if (hit) {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
       contextMenu(e.clientX, e.clientY, this.objectItems(hit));

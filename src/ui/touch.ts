@@ -123,8 +123,6 @@ interface Pinch {
   k: number;
   tx: number;
   ty: number;
-  /** Scroll position when it began. */
-  top: number;
 }
 
 /** Text position under a point, in whichever way the browser offers it. */
@@ -393,7 +391,7 @@ export class TouchInput {
     const r = pagesEl.getBoundingClientRect();
     pagesEl.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
     pagesEl.style.willChange = 'transform';
-    this.pinch = { ids: [a.identifier, b.identifier], x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0, top: this.viewer.el.scrollTop };
+    this.pinch = { ids: [a.identifier, b.identifier], x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0 };
     this.viewer.emit('gesture', true);
   }
 
@@ -409,8 +407,6 @@ export class TouchInput {
       p.tx = (a.clientX + b.clientX) / 2 - p.x;
       p.ty = (a.clientY + b.clientY) / 2 - p.y;
       this.viewer.pagesEl.style.transform = `translate(${p.tx}px, ${p.ty}px) scale(${p.k})`;
-      // Near the end, smaller pages leave less to scroll and the browser moves the view up. Undo that as they grow.
-      this.viewer.el.scrollTop = p.top;
       return;
     }
     if (this.claimed && e.cancelable) e.preventDefault();

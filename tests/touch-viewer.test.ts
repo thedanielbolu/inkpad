@@ -103,6 +103,28 @@ describe('small items on a touch screen', () => {
   });
 });
 
+describe('a drawn box', () => {
+  /** Only its line can be hit, as with the drawing tools. */
+  const outline = (o: Obj, x: number, y: number) => {
+    const inside = (d: number) => x > o.x + d && x < o.x + o.w - d && y > o.y + d && y < o.y + o.h - d;
+    return inside(-3) && !inside(3);
+  };
+
+  it('can be picked up beside its line, however large it is', () => {
+    app.registerObjectType({ type: 'outline', label: 'Box', resizable: true, hitTest: outline, render() {}, export() {} } as any);
+    const id = idOf(add({ type: 'outline', x: 100, y: 100, w: 300, h: 200 }));
+    tap(250, 88, 'mouse');
+    expect(app.store.selection).toEqual([]);
+    for (const y of [88, 112]) {
+      app.store.select([]);
+      tap(250, y);
+      expect(app.store.selection).toEqual([id]);
+    }
+    tap(250, 200); // well inside
+    expect(app.store.selection).toEqual([]);
+  });
+});
+
 describe('a highlight', () => {
   it('does not take taps meant for the text beside it', () => {
     const id = idOf(add({ type: 'mark', x: 60, y: 100, w: 480, h: 12 }));
@@ -145,6 +167,14 @@ describe('a short text right beside the selected one', () => {
     expect(app.store.selection).toEqual([beside]);
     tap(110, 109);
     expect(edit).toHaveBeenCalledTimes(1);
+  });
+
+  it('gets the menu when it is held there, like a tap', () => {
+    drawn.left = 105;
+    const menu = () => handle(selected, 'sw')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 110, clientY: 109 }));
+    menu(); // not trusted, as from our own long press
+    expect(app.store.selection).toEqual([beside]);
+    app.ui.closeMenu();
   });
 
   it('stays put when the handle that is drawn over it is dragged', () => {

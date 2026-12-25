@@ -346,7 +346,7 @@ export class CompareView {
   /** Two fingers scroll and zoom both columns, also with one finger in each. */
   private pinch(panes: HTMLElement) {
     let s: S = 'a';
-    let from = { x: 0, y: 0, top: 0 }, by = { k: 1, dx: 0, dy: 0 };
+    let from = { x: 0, y: 0 }, by = { k: 1, dx: 0, dy: 0 };
     let origin = '';
     const show = (transform: string) => {
       for (const c of panes.querySelectorAll<HTMLElement>('.compare-cells')) Object.assign(c.style, { transform, transformOrigin: transform && origin });
@@ -354,7 +354,7 @@ export class CompareView {
     onTwoFingers(panes, {
       start: (x, y) => {
         s = this.driver = x < this.panes.b.getBoundingClientRect().left ? 'a' : 'b';
-        from = { x, y, top: this.panes[s].scrollTop };
+        from = { x, y };
         by = { k: 1, dx: 0, dy: 0 };
         const r = this.panes[s].querySelector('.compare-cells')?.getBoundingClientRect();
         origin = r ? `${x - r.left}px ${y - r.top}px` : '';
@@ -362,7 +362,6 @@ export class CompareView {
       move: (k, dx, dy) => {
         by = { k: Math.max(ZOOM_MIN / this.zoom, Math.min(ZOOM_MAX / this.zoom, k)), dx, dy };
         show(`translate(${dx}px, ${dy}px) scale(${by.k})`);
-        this.panes[s].scrollTop = from.top; // smaller pages near the end leave less to scroll, and the browser moves up
       },
       end: () => {
         show('');
