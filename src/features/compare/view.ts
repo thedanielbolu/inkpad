@@ -8,7 +8,7 @@
 import { ArrowLeftRight, ChevronDown, ChevronUp, Minus, Plus, Replace, ScanEye, X, FileDiff } from 'lucide-static';
 import type { App } from '../../core/app';
 import type { Rect, TextItem } from '../../core/types';
-import { h, isTyping, svgEl } from '../../core/ui';
+import { h, isTyping, onTwoFingers, svgEl } from '../../core/ui';
 import { type PageRef, type Side, dispSize, pageText, releaseSide, renderPage, rotateRect, yieldUi } from './sides';
 import { type Change, type Mark, type Word, buildChanges, buildWords, diffKeys, marksByPage } from './textdiff';
 import { diffPixels, paintMask, regionsFromMask } from './visual';
@@ -306,44 +306,19 @@ export class CompareView {
       const el = h('div', { class: 'compare-pane', tabindex: '0', role: 'region', 'aria-label': `Pages of ${side.name}` }, name);
       for (const ev of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'focus']) el.addEventListener(ev, () => (this.driver = s), { passive: true });
       el.addEventListener('scroll', () => this.onScroll(s), { passive: true });
-      // Pinch (trackpad or two fingers) or Ctrl/⌘ + wheel zooms both columns.
-      const zoomSoon = (by: number) => {
-        this.wheelZoom *= by;
-        clearTimeout(this.wheelTimer);
-        this.wheelTimer = setTimeout(() => {
-          const f = this.wheelZoom;
-          this.wheelZoom = 1;
-          this.setZoom(this.zoom * f);
-        }, 140);
-      };
+      // Pinch (trackpad) or Ctrl/⌘ + wheel zooms both columns.
       el.addEventListener(
         'wheel',
         (e) => {
           if (!e.ctrlKey && !e.metaKey) return;
           e.preventDefault();
-          zoomSoon(Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.01));
-        },
-        { passive: false },
-      );
-      let apart = 0; // distance between the two fingers, 0 when not pinching
-      const span = ({ touches: [a, b] }: TouchEvent) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      el.addEventListener(
-        'touchstart',
-        (e) => {
-          // Not cancelable means the browser is already scrolling with the first finger.
-          apart = e.touches.length === 2 && e.cancelable ? span(e) : 0;
-          if (apart) e.preventDefault();
-        },
-        { passive: false },
-      );
-      el.addEventListener(
-        'touchmove',
-        (e) => {
-          if (!apart || e.touches.length !== 2) return;
-          e.preventDefault();
-          const now = Math.max(1, span(e));
-          zoomSoon(now / apart);
-          apart = now;
+          this.wheelZoom *= Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.01);
+          clearTimeout(this.wheelTimer);
+          this.wheelTimer = setTimeout(() => {
+            const f = this.wheelZoom;
+            this.wheelZoom = 1;
+            this.setZoom(this.zoom * f);
+          }, 140);
         },
         { passive: false },
       );
@@ -362,8 +337,57 @@ export class CompareView {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-idx]');
       if (t) this.select(Number(t.dataset.idx), true);
     });
-    this.root.replaceChildren(this.head, h('div', { class: 'compare-body' }, h('div', { class: 'compare-panes' }, pa.el, pb.el), this.list));
+    const panes = h('div', { class: 'compare-panes' }, pa.el, pb.el);
+    this.pinch(panes);
+    this.root.replaceChildren(this.head, h('div', { class: 'compare-body' }, panes, this.list));
     this.renderList();
+  }
+
+  /** Two fingers scroll and zoom both columns, also with one finger in each. */
+  private pinch(panes: HTMLElement) {
+    let s: S = 'a';
+    let from = { x: 0, y: 0, top: 0 }, by = { k: 1, dx: 0, dy: 0 };
+    let origin = '';
+    const show = (transform: string) => {
+      for (const c of panes.querySelectorAll<HTMLElement>('.compare-cells')) Object.assign(c.style, { transform, transformOrigin: transform && origin });
+    };
+    onTwoFingers(panes, {
+      start: (x, y) => {
+        s = this.driver = x < this.panes.b.getBoundingClientRect().left ? 'a' : 'b';
+        from = { x, y, top: this.panes[s].scrollTop };
+        by = { k: 1, dx: 0, dy: 0 };
+        const r = this.panes[s].querySelector('.compare-cells')?.getBoundingClientRect();
+        origin = r ? `${x - r.left}px ${y - r.top}px` : '';
+      },
+      move: (k, dx, dy) => {
+        by = { k: Math.max(ZOOM_MIN / this.zoom, Math.min(ZOOM_MAX / this.zoom, k)), dx, dy };
+        show(`translate(${dx}px, ${dy}px) scale(${by.k})`);
+        this.panes[s].scrollTop = from.top; // smaller pages near the end leave less to scroll, and the browser moves up
+      },
+      end: () => {
+        show('');
+        if (!this.zoomable) return;
+        // The distance between two fingers that scroll is never quite steady.
+        if (Math.abs(by.k - 1) < 0.04) this.panes[s].scrollBy({ left: -by.dx, top: -by.dy, behavior: 'instant' as ScrollBehavior });
+        else this.zoomAt(s, this.zoom * by.k, from.x, from.y, from.x + by.dx, from.y + by.dy);
+      },
+    });
+  }
+
+  /** Zoom so that what is at (x, y) in column `s` ends up at (toX, toY). */
+  private zoomAt(s: S, z: number, x: number, y: number, toX: number, toY: number) {
+    const pane = this.panes[s];
+    const r = this.anchorOf(s, pane.scrollTop + y - pane.getBoundingClientRect().top).row;
+    const box = () => this.slot(s, r)!.getBoundingClientRect();
+    const a = box();
+    this.setZoom(z);
+    const b = box();
+    this.muteUntil = performance.now() + 250;
+    pane.scrollLeft += b.left + ((x - a.left) / Math.max(1, a.width)) * b.width - toX;
+    pane.scrollTop += b.top + ((y - a.top) / Math.max(1, a.height)) * b.height - toY;
+    const other = this.panes[s === 'a' ? 'b' : 'a'];
+    this.syncTo(s === 'a' ? 'b' : 'a', this.anchorOf(s));
+    other.scrollLeft = pane.scrollLeft;
   }
 
   /** Build the page rows of both columns (sized to fit half the width; canvases render lazily). */
@@ -930,11 +954,10 @@ export class CompareView {
     return Math.max(1, (next ? next.offsetTop : this.panes[s].scrollHeight) - this.rowTop(s, r));
   }
 
-  /** Which page row is at the top of a column, and how far into it. */
-  private anchorOf(s: S): { row: number; frac: number } {
+  /** Which page row is at the top of a column, or at a given height in it, and how far into the row that is. */
+  private anchorOf(s: S, y = this.panes[s].scrollTop): { row: number; frac: number } {
     const cells = this.cells?.[s] ?? [];
     if (!cells.length) return { row: 0, frac: 0 };
-    const y = this.panes[s].scrollTop;
     let lo = 0;
     let hi = cells.length - 1;
     while (lo < hi) {

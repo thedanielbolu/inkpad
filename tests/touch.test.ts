@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { touchText } from '../src/core/ui';
+import { onTwoFingers, touchText } from '../src/core/ui';
 import { TouchInput, isDirect } from '../src/ui/touch';
 
 describe('touchText', () => {
@@ -51,7 +51,7 @@ describe('TouchInput', () => {
     el.scrollBy = vi.fn() as any;
     tool = { id: 'draw-pen', freehand: true, pointerDown: () => true };
     selection = [];
-    viewer = { el, pagesEl, scale: 1, zoomMode: 'fit-width', isDragging: false, press: vi.fn(), replayDrag: vi.fn(), endDrag: vi.fn(), emit: vi.fn(), zoomAt: vi.fn(), setZoom: vi.fn(), commitEdits: vi.fn(), isTextTarget: () => false, isTextNode: () => false };
+    viewer = { el, pagesEl, scale: 1, zoomMode: 'fit-width', isDragging: false, press: vi.fn(), canMove: (o: any) => !o.fixed, replayDrag: vi.fn(), endDrag: vi.fn(), emit: vi.fn(), zoomAt: vi.fn(), setZoom: vi.fn(), commitEdits: vi.fn(), isTextTarget: () => false, isTextNode: () => false };
     onTool = () => {};
     touch = new TouchInput({ on: (_: string, fn: () => void) => (onTool = fn), tool: () => tool, store: { get selection() { return selection; }, clearSelection: vi.fn() } } as any, viewer);
   });
@@ -74,6 +74,20 @@ describe('TouchInput', () => {
     expect(viewer.press.mock.calls[0][0]).toBe(down);
     expect(viewer.press.mock.calls[0][2]).toBe(true); // a drag, so never the second half of a double tap
     expect(viewer.replayDrag.mock.calls.map((c: any[]) => c[0])).toEqual([early]);
+  });
+
+  it('takes a quick short stroke for a stroke, not for a tap', () => {
+    const down = pointer('pointerdown', 10, 10);
+    press(down, at());
+    const moves = [pointer('pointermove', 16, 12, { t: 15 }), pointer('pointermove', 24, 15, { t: 30 })];
+    for (const m of moves) document.dispatchEvent(m);
+    let released = 0;
+    window.addEventListener('pointerup', () => released++, { once: true });
+    document.dispatchEvent(pointer('pointerup', 26, 16, { t: 40 }));
+    expect(viewer.press).toHaveBeenCalledTimes(1);
+    expect(viewer.press.mock.calls[0][2]).toBe(true);
+    expect(viewer.replayDrag.mock.calls.map((c: any[]) => c[0])).toEqual(moves);
+    expect(released).toBe(1);
   });
 
   it('turns a second finger into a pinch without using the tool', () => {
@@ -107,6 +121,16 @@ describe('TouchInput', () => {
     press(pointer('pointerdown', 10, 10), at(hit));
     document.dispatchEvent(pointer('pointermove', 10, 60, { t: 100 }));
     expect(viewer.press).toHaveBeenCalledTimes(1);
+  });
+
+  it('scrolls over a selected highlight, which can not be moved', () => {
+    tool = { id: 'select' };
+    selection = ['a'];
+    press(pointer('pointerdown', 10, 10), at({ id: 'a', fixed: true }));
+    fingers('touchstart', [[10, 10]]);
+    document.dispatchEvent(pointer('pointermove', 10, 60, { t: 100 }));
+    expect(fingers('touchmove', [[10, 60]]).defaultPrevented).toBe(false);
+    expect(viewer.press).not.toHaveBeenCalled();
   });
 
   it('stops fingers from drawing once a stylus has', () => {
@@ -223,6 +247,64 @@ describe('TouchInput', () => {
     document.dispatchEvent(pointer('pointercancel', 10, 14));
     document.dispatchEvent(pointer('pointerup', 10, 14));
     expect(viewer.press).not.toHaveBeenCalled();
+  });
+});
+
+describe('onTwoFingers', () => {
+  let el: HTMLElement;
+  let left: HTMLElement;
+  let right: HTMLElement;
+  let on: any;
+  type Finger = [id: number, x: number, y: number, target: HTMLElement];
+  const send = (type: string, target: HTMLElement, fingers: Finger[], cancelable = true) => {
+    const e: any = new Event(type, { bubbles: true, cancelable });
+    e.touches = fingers.map(([identifier, clientX, clientY, target]) => ({ identifier, clientX, clientY, target }));
+    target.dispatchEvent(e);
+    return e;
+  };
+
+  beforeEach(() => {
+    el = document.createElement('div');
+    left = el.appendChild(document.createElement('div'));
+    right = el.appendChild(document.createElement('div'));
+    document.body.append(el);
+    on = { start: vi.fn(), move: vi.fn(), end: vi.fn() };
+    onTwoFingers(el, on);
+  });
+  afterEach(() => document.body.replaceChildren());
+
+  it('counts the distance once with a finger on each side, however the browser reports them', () => {
+    const start: Finger[] = [[1, 100, 100, left], [2, 200, 100, right]];
+    send('touchstart', left, start);
+    send('touchstart', right, start);
+    const now: Finger[] = [[1, 75, 100, left], [2, 225, 100, right]];
+    send('touchmove', left, now);
+    send('touchmove', right, now);
+    expect(on.start).toHaveBeenCalledTimes(1);
+    expect(on.move).toHaveBeenLastCalledWith(1.5, 0, 0);
+  });
+
+  it('goes on after a pause, when the page under the fingers was redrawn', () => {
+    send('touchstart', left, [[1, 100, 100, left], [2, 200, 100, left]]);
+    left.remove();
+    expect(send('touchmove', left, [[1, 50, 100, left], [2, 350, 130, left]]).defaultPrevented).toBe(true);
+    expect(on.move).toHaveBeenCalledWith(expect.closeTo(3.015, 2), 50, 15);
+    send('touchend', left, [[2, 350, 130, left]]);
+    expect(on.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves one finger, and a scroll that is under way, to the browser', () => {
+    expect(send('touchstart', left, [[1, 100, 100, left]]).defaultPrevented).toBe(false);
+    send('touchstart', left, [[1, 100, 100, left], [2, 200, 100, left]], false);
+    expect(on.start).not.toHaveBeenCalled();
+  });
+
+  it('does not mind a third finger', () => {
+    send('touchstart', left, [[1, 100, 100, left], [2, 200, 100, left]]);
+    send('touchstart', left, [[1, 100, 100, left], [2, 200, 100, left], [3, 0, 0, left]]);
+    send('touchend', left, [[1, 100, 100, left], [2, 200, 100, left]]);
+    expect(on.start).toHaveBeenCalledTimes(1);
+    expect(on.end).not.toHaveBeenCalled();
   });
 });
 

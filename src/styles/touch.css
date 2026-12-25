@@ -37,9 +37,10 @@ html[data-touch] :is(.obj-compact, .obj-tiny) > .pv-handle:not(.pv-handle-point)
 html[data-touch] .obj-compact > .pv-handle::after { transform: translate(calc(var(--ox) * 10px), calc(var(--oy) * 10px)); }
 html[data-touch] .obj-tiny > .pv-handle { transform: translate(calc(var(--ox) * 14px), calc(var(--oy) * 14px)); }
 html[data-touch] .obj-tiny > .pv-handle::after { inset: -10px; transform: translate(calc(var(--ox) * 10px), calc(var(--oy) * 10px)); }
-html[data-touch] .obj-tiny.selected { outline-offset: 13px; }
-/* While a tool is on, only the visible part counts, so the next mark can go right beside the last one. */
+html[data-touch] .viewer[data-tool='select'] .obj-tiny.selected { outline-offset: 13px; }
+/* While a tool is on, the next mark can go right beside the last one: only what is drawn counts, and very small items have no handles. */
 html[data-touch] .viewer:not([data-tool='select']) .pv-handle::after { inset: 0; transform: none; }
+html[data-touch] .viewer:not([data-tool='select']) .obj-tiny > .pv-handle { display: none; }
 
 /* ------------------------------------------------------------------ selection bar */
 .touch-bar { position: absolute; z-index: 12; display: flex; padding: 3px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }

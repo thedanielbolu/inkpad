@@ -53,6 +53,8 @@ export interface PressTarget {
   /** Resize or endpoint handle id. */
   handle: string | null;
   objEl: HTMLElement | null;
+  /** Another small item that the handle is drawn over (touch screens). A tap means that one, a drag the handle. */
+  under?: Obj;
 }
 
 const GAP = 16;
@@ -874,9 +876,9 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.dragEnd?.();
   }
 
-  private hitTest(page: Page, x: number, y: number): Obj | null {
-    for (let i = page.objs.length - 1; i >= 0; i--) {
-      const o = page.objs[i];
+  private hitTest(objs: Obj[], x: number, y: number): Obj | null {
+    for (let i = objs.length - 1; i >= 0; i--) {
+      const o = objs[i];
       const type = this.app.registry.objectTypes.get(o.type);
       const inBox = x >= o.x - 2 && x <= o.x + o.w + 2 && y >= o.y - 2 && y <= o.y + o.h + 2;
       if (type?.hitTest ? type.hitTest(o, x, y) : inBox) return o;
@@ -884,14 +886,45 @@ export class Viewer extends Emitter<ViewerEvents> {
     return null;
   }
 
-  /** A fingertip covers more than a point: when it just misses an item, look a little way around it. */
+  /** Can the item be dragged? Highlights stay on their text. */
+  canMove(o: Obj): boolean {
+    return !o.locked && this.app.registry.objectTypes.get(o.type)?.movable !== false;
+  }
+
+  /** Items that are hard to hit with a finger. Not highlights: they are wide, and the text beside them is wanted too. */
+  private smallItems(page: Page): Obj[] {
+    return page.objs.filter((o) => Math.min(o.w, o.h) * this.scale < 44 && this.app.registry.objectTypes.get(o.type)?.movable !== false);
+  }
+
+  /** A fingertip covers more than a point: when it just misses a small item, look a little way around it. */
   private hitNear(page: Page, x: number, y: number): Obj | null {
-    let hit = this.hitTest(page, x, y);
-    for (let i = 0; !hit && i < 16; i++) {
+    const hit = this.hitTest(page.objs, x, y);
+    const small = hit ? [] : this.smallItems(page);
+    for (let i = 0; small.length && i < 16; i++) {
       const r = (i < 8 ? 6 : 12) / this.scale, a = (i * Math.PI) / 4;
-      hit = this.hitTest(page, x + Math.cos(a) * r, y + Math.sin(a) * r);
+      const near = this.hitTest(small, x + Math.cos(a) * r, y + Math.sin(a) * r);
+      if (near) return near;
     }
     return hit;
+  }
+
+  /** What a press lands on: the item, and its handle if it is on one. `near` allows for a finger that just misses. */
+  private pick(pv: PageView, ev: MouseEvent, near: boolean): PressTarget {
+    const target = ev.target as HTMLElement;
+    const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
+    const objEl = target.closest<HTMLElement>('.obj');
+    const handle = target.closest<HTMLElement>('[data-handle]');
+    let under: Obj | undefined;
+    if (handle && touchActive()) {
+      const other = this.hitTest(this.smallItems(pv.page), x, y);
+      if (other && other.id !== objEl?.dataset.id) under = other;
+      // On touch screens a handle reaches further than what is drawn. A small item right there comes first.
+      const r = handle.getBoundingClientRect();
+      const drawn = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+      if (under && !drawn) return { pv, x, y, hit: under, handle: null, objEl: null };
+    }
+    const hit = objEl ? this.app.store.obj(objEl.dataset.id!) || null : near ? this.hitNear(pv.page, x, y) : this.hitTest(pv.page.objs, x, y);
+    return { pv, x, y, hit, handle: (hit && handle?.dataset.handle) || null, objEl, under };
   }
 
   private onHover(e: PointerEvent) {
@@ -902,7 +935,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     const pv = pvEl && this.views.get(pvEl.dataset.pageId!);
     if (!pv) return;
     const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
-    tool.pointerHover({ app: this.app, page: pv.page, pv, x, y, ev: e, hit: this.hitTest(pv.page, x, y) });
+    tool.pointerHover({ app: this.app, page: pv.page, pv, x, y, ev: e, hit: this.hitTest(pv.page.objs, x, y) });
   }
 
   private onPointerDown(ev: PointerEvent) {
@@ -913,13 +946,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     const pvEl = target.closest('.pv') as HTMLElement | null;
     const pv = pvEl ? this.views.get(pvEl.dataset.pageId!) : undefined;
     if (!pv) return;
-    const store = this.app.store;
-    const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
-    const objEl = target.closest('.obj') as HTMLElement | null;
-    const near = ev.pointerType === 'touch' && this.app.tool()?.id === 'select';
-    const hit = objEl ? store.obj(objEl.dataset.id!) || null : near ? this.hitNear(pv.page, x, y) : this.hitTest(pv.page, x, y);
-    const handle = (hit && (target.closest('[data-handle]') as HTMLElement | null)?.dataset.handle) || null;
-    const at: PressTarget = { pv, x, y, hit, handle, objEl };
+    const at = this.pick(pv, ev, ev.pointerType === 'touch' && this.app.tool()?.id === 'select');
     if (!this.touch.pointerDown(ev, at)) this.press(ev, at);
   }
 
@@ -1020,7 +1047,7 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   private startMove(pv: PageView, ev: PointerEvent, x0: number, y0: number) {
     const store = this.app.store;
-    const ids = store.selection.filter((id) => pv.page.objs.some((o) => o.id === id && !o.locked && this.app.registry.objectTypes.get(o.type)?.movable !== false));
+    const ids = store.selection.filter((id) => pv.page.objs.some((o) => o.id === id && this.canMove(o)));
     if (!ids.length) return;
     const before = store.checkpoint();
     const objs = ids.map((id) => store.obj(id)!);
@@ -1135,10 +1162,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     if (held && this.app.tool()?.textSelect && this.isTextTarget(pv, target)) return;
     e.preventDefault();
     const store = this.app.store;
-    const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
-    const objEl = target.closest('.obj') as HTMLElement | null;
-    const near = held && this.app.tool()?.id === 'select';
-    const hit = objEl ? store.obj(objEl.dataset.id!) : near ? this.hitNear(pv.page, x, y) : this.hitTest(pv.page, x, y);
+    const { x, y, hit } = this.pick(pv, e, held && this.app.tool()?.id === 'select');
     if (hit) {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
       contextMenu(e.clientX, e.clientY, this.objectItems(hit));

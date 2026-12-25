@@ -88,6 +88,7 @@ describe('the text format bar', () => {
 
 describe('tapping pages in Organize', () => {
   let view: OrganizeView;
+  let org: Organizer;
   const selected = () => view.explicit().map((id) => app.store.pageIndex(id) + 1);
   const tap = (n: number) => {
     const tile = document.querySelector(`#organize-tile-${app.store.pages[n - 1].id}`)!;
@@ -97,7 +98,7 @@ describe('tapping pages in Organize', () => {
 
   beforeEach(async () => {
     (app as any).shell = { setPageSelectionProvider() {} };
-    const org = new Organizer(app);
+    org = new Organizer(app);
     view = org.host = new OrganizeView(app, org);
     view.mount(document.body.appendChild(document.createElement('div')));
     app.activeView = 'organize';
@@ -118,5 +119,58 @@ describe('tapping pages in Organize', () => {
   it('keeps the page being read when that is the one tapped', () => {
     tap(1);
     expect(selected()).toEqual([1]);
+  });
+
+  it('starts over after a page was opened to look at it', async () => {
+    tap(5);
+    tap(5); // a double tap opens the page
+    app.viewer.goToPage(4, { instant: true });
+    view.hide();
+    view.show();
+    expect(selected()).toEqual([5]);
+    tap(2);
+    expect(selected()).toEqual([2]);
+  });
+
+  it('keeps the pages that were chosen when another one is opened', () => {
+    tap(2);
+    tap(3);
+    tap(5);
+    tap(5);
+    expect(selected()).toEqual([2, 3]);
+  });
+
+  it('starts over after the app moved on to the next page', () => {
+    tap(3);
+    app.store.removePages([app.store.pages[2].id]);
+    view.select([app.store.pages[2].id]); // what Delete does
+    tap(1);
+    expect(selected()).toEqual([1]);
+  });
+
+  it('starts over after a page was held for its menu', async () => {
+    const tile = document.querySelector(`#organize-tile-${app.store.pages[1].id}`)!;
+    send(tile, 'pointerdown');
+    await later(340);
+    send(tile, 'pointerup');
+    expect(selected()).toEqual([2]);
+    tap(4);
+    expect(selected()).toEqual([4]);
+  });
+
+  it('keeps pages that were just added selected until the next tap', () => {
+    view.select([app.store.pages[2].id, app.store.pages[3].id]);
+    view.hide();
+    view.show();
+    expect(selected()).toEqual([3, 4]);
+    tap(1);
+    expect(selected()).toEqual([1]);
+  });
+
+  it('shows the page being read when nothing else was selected', () => {
+    view.hide();
+    app.viewer.goToPage(3, { instant: true });
+    view.show();
+    expect(selected()).toEqual([4]);
   });
 });

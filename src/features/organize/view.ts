@@ -45,9 +45,13 @@ export class OrganizeView implements SelectionHost {
   private tiles = new Map<string, Tile>();
   private sel = new Set<string>();
   private anchor: string | null = null;
-  private lastTap: { id: string | null; t: number } = { id: null, t: 0 };
-  /** The page that was selected when the view opened, until the person selects one. */
-  private preselected: string | null = null;
+  /** The last tap, and the selection before it, which a double tap puts back. */
+  private lastTap: { id: string | null; t: number; sel: Set<string>; by: OrganizeView['selectedBy'] } | null = null;
+  /**
+   * Who selected the pages. The app does it for the page being read when the view opens, for pages just added, for
+   * the one after a deleted page, and for one that is held. The next tap then starts over instead of adding to them.
+   */
+  private selectedBy: 'person' | 'app' | 'reading' = 'person';
   private focusId: string | null = null;
   private shown = false;
   private dirty = true;
@@ -84,6 +88,7 @@ export class OrganizeView implements SelectionHost {
     this.sel = new Set(ids.filter((id) => this.tiles.has(id) || this.app.store.page(id)));
     this.anchor = focus ?? ids[0] ?? null;
     this.focusId = focus ?? ids[ids.length - 1] ?? this.focusId;
+    this.selectedBy = 'app';
     this.paintSelection();
     if (this.focusId) this.reveal(this.focusId);
     if (this.shown && !this.root.contains(document.activeElement)) this.scroll.focus({ preventScroll: true });
@@ -171,11 +176,11 @@ export class OrganizeView implements SelectionHost {
     app.shell.setPageSelectionProvider(() => this.explicit());
     app.store.clearSelection();
     this.rebuild();
-    if (!this.sel.size) {
+    if (!this.sel.size || this.selectedBy === 'reading') {
       const cur = app.viewer?.currentPageId;
       if (cur && app.store.page(cur)) {
         this.select([cur], cur);
-        this.preselected = cur;
+        this.selectedBy = 'reading';
       }
     }
     document.addEventListener('keydown', this.onKey, true);
@@ -381,6 +386,7 @@ export class OrganizeView implements SelectionHost {
   private focusAt(i: number, mode: 'single' | 'range' | 'keep') {
     const ids = this.order();
     if (!ids.length) return;
+    if (mode !== 'keep') this.selectedBy = 'person';
     const id = ids[clamp(i, 0, ids.length - 1)];
     if (mode === 'range') {
       const a = this.anchor ? ids.indexOf(this.anchor) : -1;
@@ -396,6 +402,7 @@ export class OrganizeView implements SelectionHost {
   }
 
   selectAll() {
+    this.selectedBy = 'person';
     this.sel = new Set(this.order());
     this.paintSelection();
   }
@@ -456,6 +463,7 @@ export class OrganizeView implements SelectionHost {
       this.focusAt((cur < 0 ? 0 : cur) + (k === 'PageUp' ? -1 : 1) * rows * this.columns(), e.shiftKey ? 'range' : 'single');
     } else if (k === ' ' && !e.altKey) {
       if (cur >= 0) {
+        this.selectedBy = 'person';
         if (mod) this.sel.has(ids[cur]) ? this.sel.delete(ids[cur]) : this.sel.add(ids[cur]);
         else this.sel = new Set([ids[cur]]);
         this.anchor = ids[cur];
@@ -500,7 +508,7 @@ export class OrganizeView implements SelectionHost {
       this.onTouchDown(e);
       return;
     }
-    this.preselected = null;
+    this.selectedBy = 'person';
     this.root.classList.remove('kbd');
     this.scroll.focus({ preventScroll: true });
     const id = this.tileAt(e.target);
@@ -584,7 +592,10 @@ export class OrganizeView implements SelectionHost {
     const hold = id
       ? setTimeout(() => {
           held = true;
-          if (!this.sel.has(id)) this.sel = new Set([id]);
+          if (!this.sel.has(id)) {
+            this.sel = new Set([id]);
+            this.selectedBy = 'app';
+          }
           this.focusId = this.anchor = id;
           this.paintSelection();
           this.tiles.get(id)?.el.classList.add('held');
@@ -627,15 +638,19 @@ export class OrganizeView implements SelectionHost {
 
   private tapTile(id: string | null) {
     const now = performance.now();
-    const twice = !!id && this.lastTap.id === id && now - this.lastTap.t < 350;
-    this.lastTap = twice ? { id: null, t: 0 } : { id, t: now };
-    if (twice) {
-      this.openPage(id!);
+    const last = this.lastTap;
+    if (id && last?.id === id && now - last.t < 350) {
+      // The first tap was half of a double tap, not a choice: take back what it did.
+      this.sel = last.sel;
+      this.selectedBy = last.by;
+      this.lastTap = null;
+      this.paintSelection();
+      this.openPage(id);
       return;
     }
-    // The current page is selected when the view opens. Nobody chose it, so the first tap starts over.
-    if (this.sel.size === 1 && this.sel.has(this.preselected!)) this.sel.clear();
-    this.preselected = null;
+    this.lastTap = { id, t: now, sel: new Set(this.sel), by: this.selectedBy };
+    if (this.selectedBy !== 'person') this.sel.clear();
+    this.selectedBy = 'person';
     if (!id) this.sel.clear();
     else if (this.sel.has(id)) this.sel.delete(id);
     else this.sel.add(id);

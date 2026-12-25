@@ -123,6 +123,8 @@ interface Pinch {
   k: number;
   tx: number;
   ty: number;
+  /** Scroll position when it began. */
+  top: number;
 }
 
 /** Text position under a point, in whichever way the browser offers it. */
@@ -236,7 +238,8 @@ export class TouchInput {
 
     if (at?.handle) {
       this.claimed = this.handled = true;
-      viewer.press(ev, at);
+      if (at.under) this.press = { ev, at, kind: 'tool', moves: [], started: false };
+      else viewer.press(ev, at);
       return true;
     }
     if (ev.pointerType === 'pen' && at && drawing) {
@@ -248,7 +251,7 @@ export class TouchInput {
     }
     let kind: Press['kind'] = 'tap';
     if (at && drawing && !(tool!.freehand && this.fingerScrolls)) kind = 'tool';
-    else if (at?.hit && !drawing && tool?.id !== 'hand' && !at.hit.locked && app.store.selection.includes(at.hit.id)) kind = 'move';
+    else if (at?.hit && !drawing && tool?.id !== 'hand' && viewer.canMove(at.hit) && app.store.selection.includes(at.hit.id)) kind = 'move';
     this.claimed = kind !== 'tap';
     this.press = { ev, at, kind, moves: [], started: false };
     return true;
@@ -266,13 +269,13 @@ export class TouchInput {
   }
 
   /** Hand the press to the viewer, then replay the movement that was held back. */
-  private start(current: PointerEvent | null) {
+  private start(current: PointerEvent | null, drag = !!current) {
     const p = this.press!;
     p.started = this.handled = true;
     const { viewer } = this;
     const tool = this.app.tool();
     const onText = !!tool?.textSelect && !!p.at && !p.at.hit && viewer.isTextTarget(p.at.pv, p.ev.target);
-    viewer.press(p.ev, p.at!, !!current);
+    viewer.press(p.ev, p.at!, drag);
     if (onText) this.textFrom = this.caret(p.ev);
     for (const m of p.moves) if (m !== current) viewer.replayDrag(m);
     p.moves = [];
@@ -298,9 +301,16 @@ export class TouchInput {
   private pointerUp(e: PointerEvent) {
     const p = this.press;
     if (!p || e.pointerId !== p.ev.pointerId) return;
+    const { started } = p;
+    // A quick short stroke can be over before it counted as a drag.
+    const flick = !started && p.kind !== 'tap' && Math.hypot(e.clientX - p.ev.clientX, e.clientY - p.ev.clientY) > SLOP;
+    if (flick) {
+      this.start(null, true);
+      if (this.textFrom) this.extendText(e);
+    }
     this.press = null;
     this.textFrom = null;
-    if (p.started || !this.tap(p)) return;
+    if (started || !(flick || this.tap(p))) return;
     // The tool only heard about the press just now, so listeners it added on the window missed this event.
     // Send it round again: to them it is an ordinary press and release.
     e.stopImmediatePropagation();
@@ -328,6 +338,7 @@ export class TouchInput {
       app.store.clearSelection();
       return false;
     }
+    if (p.at.under) p.at = { ...p.at, hit: p.at.under, handle: null, objEl: null, under: undefined };
     // With the stylus drawing, a finger tap must not leave a dot.
     if (p.kind === 'tap' && tool?.freehand) return false;
     // A tap can't select text. On a mark it selects the mark, elsewhere it does nothing.
@@ -382,7 +393,7 @@ export class TouchInput {
     const r = pagesEl.getBoundingClientRect();
     pagesEl.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
     pagesEl.style.willChange = 'transform';
-    this.pinch = { ids: [a.identifier, b.identifier], x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0 };
+    this.pinch = { ids: [a.identifier, b.identifier], x, y, dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), scale: this.viewer.scale, k: 1, tx: 0, ty: 0, top: this.viewer.el.scrollTop };
     this.viewer.emit('gesture', true);
   }
 
@@ -398,6 +409,8 @@ export class TouchInput {
       p.tx = (a.clientX + b.clientX) / 2 - p.x;
       p.ty = (a.clientY + b.clientY) / 2 - p.y;
       this.viewer.pagesEl.style.transform = `translate(${p.tx}px, ${p.ty}px) scale(${p.k})`;
+      // Near the end, smaller pages leave less to scroll and the browser moves the view up. Undo that as they grow.
+      this.viewer.el.scrollTop = p.top;
       return;
     }
     if (this.claimed && e.cancelable) e.preventDefault();

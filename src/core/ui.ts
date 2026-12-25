@@ -44,6 +44,50 @@ export function svgEl(markup: string, cls = 'ui-icon'): HTMLElement {
   return span;
 }
 
+// ------------------------------------------------------------------ two fingers
+
+/**
+ * Two fingers on `el`. `move` gets how far apart they are compared with the start (2 = twice as far) and how far their
+ * middle has moved, and `end` is called when one lifts. A single finger is left to the browser, which scrolls with it.
+ */
+export function onTwoFingers(el: HTMLElement, on: { start(x: number, y: number): void; move(k: number, dx: number, dy: number): void; end(): void }) {
+  let from: { ids: number[]; dist: number; x: number; y: number } | null = null;
+  const place = ([a, b]: Touch[]) => ({ dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+  const still = (e: TouchEvent) => Array.from(e.touches).filter((t) => from!.ids.includes(t.identifier)).sort((a, b) => a.identifier - b.identifier);
+  const move = (e: TouchEvent) => {
+    if (e.cancelable) e.preventDefault();
+    const now = still(e);
+    if (now.length < 2) return;
+    const p = place(now);
+    on.move(p.dist / from!.dist, p.x - from!.x, p.y - from!.y);
+  };
+  el.addEventListener('touchstart', (e) => {
+    const fingers = Array.from(e.touches).filter((t) => el.contains(t.target as Node) || !(t.target as Node).isConnected);
+    // Not cancelable means the browser is already scrolling with the first finger.
+    if (from || fingers.length !== 2 || !e.cancelable) return;
+    e.preventDefault();
+    from = { ids: fingers.map((t) => t.identifier), ...place(fingers) };
+    // The events go to the elements that were touched, even after a redraw has taken those off the page.
+    const touched = [...new Set(fingers.map((t) => t.target as HTMLElement))];
+    const end = (ev: TouchEvent) => {
+      if (still(ev).length === 2) return; // a third finger
+      from = null;
+      for (const t of touched) {
+        t.removeEventListener('touchmove', move);
+        t.removeEventListener('touchend', end);
+        t.removeEventListener('touchcancel', end);
+      }
+      on.end();
+    };
+    for (const t of touched) {
+      t.addEventListener('touchmove', move, { passive: false });
+      t.addEventListener('touchend', end);
+      t.addEventListener('touchcancel', end);
+    }
+    on.start(from.x, from.y);
+  }, { passive: false });
+}
+
 // ------------------------------------------------------------------ toasts
 
 /**

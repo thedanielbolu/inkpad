@@ -33,6 +33,7 @@ beforeEach(async () => {
   installBuiltins(app);
   app.registerObjectType({ type: 'box', label: 'Box', resizable: true, render() {}, export() {} } as any);
   app.registerObjectType({ type: 'line', label: 'Line', handles: (o: Obj) => [{ id: 'w', x: o.x, y: o.y }, { id: 'e', x: o.x + o.w, y: o.y }], render() {}, export() {} } as any);
+  app.registerObjectType({ type: 'mark', label: 'Highlight', movable: false, resizable: false, render() {}, export() {} } as any);
   viewer = app.viewer = new Viewer(app);
   document.body.append(viewer.el);
   app.store.addSource({ id: 's', name: 'a.pdf', bytes: new Uint8Array(), pdf: { loadingTask: { destroy: async () => {} } }, numPages: 1, encrypted: false } as unknown as Source);
@@ -99,5 +100,69 @@ describe('small items on a touch screen', () => {
     send('pointermove', 144, 144, document.body, 'mouse');
     send('pointerup', 144, 144, document.body, 'mouse');
     expect(app.store.obj(id)).toMatchObject({ x: 100, y: 100, w: 44, h: 44 });
+  });
+});
+
+describe('a highlight', () => {
+  it('does not take taps meant for the text beside it', () => {
+    const id = idOf(add({ type: 'mark', x: 60, y: 100, w: 480, h: 12 }));
+    tap(300, 122);
+    expect(app.store.selection).toEqual([]);
+    tap(300, 106);
+    expect(app.store.selection).toEqual([id]);
+  });
+});
+
+describe('a short text right beside the selected one', () => {
+  let selected: string;
+  let beside: string;
+  /** Where the left handle of the selected text is drawn: 14 px out, beside or on top of the other text. */
+  const drawn = { left: 122, right: 138, top: 101, bottom: 117 };
+
+  beforeEach(() => {
+    document.documentElement.setAttribute('data-touch', '');
+    drawn.left = 122;
+    beside = idOf(add({ x: 100, y: 100, w: 18, h: 18 }));
+    selected = idOf(add({ x: 144, y: 100, w: 18, h: 18 }));
+    app.store.select([selected]);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return (this.dataset.handle ? { ...drawn, x: 122, y: 101, width: 16, height: 16 } : { left: 0, top: 0, right: 600, bottom: 800, x: 0, y: 0, width: 600, height: 800 }) as DOMRect;
+    });
+  });
+
+  it('can be tapped, though the handle reaches over it', () => {
+    send('pointerdown', 110, 109, handle(selected, 'sw'));
+    send('pointerup', 110, 109, handle(selected, 'sw'));
+    expect(app.store.selection).toEqual([beside]);
+  });
+
+  it('can be tapped, and edited with a double tap, where the handle is drawn over it', () => {
+    drawn.left = 105;
+    const edit = vi.fn();
+    app.registry.objectTypes.get('box')!.onDoubleClick = edit;
+    send('pointerdown', 110, 109, handle(selected, 'sw'));
+    send('pointerup', 110, 109, handle(selected, 'sw'));
+    expect(app.store.selection).toEqual([beside]);
+    tap(110, 109);
+    expect(edit).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays put when the handle that is drawn over it is dragged', () => {
+    drawn.left = 105;
+    send('pointerdown', 110, 109, handle(selected, 'sw'));
+    for (const [x, y] of [[106, 117], [100, 129]]) send('pointermove', x, y, document.body);
+    send('pointerup', 100, 129, document.body);
+    expect(app.store.selection).toEqual([selected]);
+    expect(app.store.obj(selected)).toMatchObject({ x: 134, y: 100, w: 28, h: 38 });
+    expect(app.store.obj(beside)).toMatchObject({ x: 100, y: 100, w: 18, h: 18 });
+  });
+
+  it('gives way to the handle when it is a large item underneath', () => {
+    app.store.updateObjs([beside], (o) => Object.assign(o, { x: 20, y: 20, w: 300, h: 300 }));
+    send('pointerdown', 110, 109, handle(selected, 'sw'));
+    send('pointermove', 100, 129, document.body);
+    send('pointerup', 100, 129, document.body);
+    expect(app.store.selection).toEqual([selected]);
+    expect(app.store.obj(selected)).toMatchObject({ x: 134, y: 100, w: 28, h: 38 });
   });
 });
