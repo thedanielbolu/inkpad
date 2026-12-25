@@ -128,6 +128,8 @@ tool, two fingers scroll and zoom, and a stylus draws at once while fingers scro
 `refreshObjects(pageId)`, `refreshObject(id)`, `refreshLayers(pageId?)`, `rerender(pageIds?)`, `textSelectionRects()`,
 `setEditor({commit})` / `commitEdits()`, `trackDrag`, `zoomAt(scale, x, y)`. Events: `page`, `scale`, `rendered`,
 `layout`, `gesture` (true while a drag or pinch is in progress).
+`currentPageId` is the page in view, or the one that a jump or an edit chose until the person scrolls. Zooming, resizing
+and changes to pages keep the reader's place by themselves, so don't set `el.scrollTop` after them.
 A `PageView` has `el`, `inner`, `canvas`, `textLayer`, `objLayer`, `layers` (Map of feature layer elements), `page`, `scale`.
 
 **shell** (`src/ui/shell.ts`): `showLeft(panelId)`, `showRight(tabId)`, `setHome(el)`, `setPageSelectionProvider(fn)`,
