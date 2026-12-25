@@ -31,6 +31,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `feature/ipad-touch` | Finishing iPad touch support: `src/ui/`, `src/styles/`, touch fixes in features, and tests | 2026-12-24 |
 
 ## Next up
 
