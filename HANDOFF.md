@@ -32,6 +32,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `feature/ipad-touch` | The iPad fixes: `src/core/platform.ts`, `src/ui/{touch,viewer,shell}.ts`, `src/features/{draw,fillsign,edit,comments,organize}/`, their tests | 2026-12-25 |
 
 ## Next up
 
