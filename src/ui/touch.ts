@@ -486,11 +486,12 @@ export class TouchInput {
       // page is enough. Only a field too tall for the space that is left needs Safari's way.
       const fits = !!field && field.offsetHeight + 80 < Math.min(view.bottom, screen.height) - view.top;
       if (fits && screen.offsetTop > 0 && screen.scale === 1) window.scrollTo(0, 0);
+      const r = field?.getBoundingClientRect();
+      // Room below the last page, so that it can move up as well, and so can a note that hangs below it.
+      const last = pagesEl.lastElementChild?.getBoundingClientRect().bottom ?? Infinity;
+      pagesEl.style.paddingBottom = r && shown ? `${view.bottom - screen.height + 24 + Math.max(0, r.bottom - last)}px` : '';
+      if (!r) return;
       const bottom = Math.min(view.bottom, screen.offsetTop + screen.height);
-      // Room below the last page, so that it can move up as well.
-      pagesEl.style.paddingBottom = field && bottom < view.bottom ? `${view.bottom - bottom + 24}px` : '';
-      if (!field) return;
-      const r = field.getBoundingClientRect();
       const by = Math.min(r.bottom + 16 - bottom, r.top - view.top - 64); // never push its top out of sight
       if (by > 0) el.scrollBy({ top: by, behavior: 'instant' as ScrollBehavior });
     };

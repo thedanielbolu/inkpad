@@ -415,6 +415,22 @@ describe('the on-screen keyboard', () => {
     });
   });
 
+  it('shows a note that hangs below the last page, although the page itself can move no further', () => {
+    // A page from 100 to 780 with 20px below it, in a viewer that scrolls only as far as there is something to show.
+    let scrolled = 0;
+    const page = pagesEl.appendChild(document.createElement('div'));
+    page.getBoundingClientRect = () => rect(100 - scrolled, 780 - scrolled)();
+    const room = () => 780 + (parseFloat(pagesEl.style.paddingBottom) || 20) - 800;
+    el.scrollBy = ((o: ScrollToOptions) => (scrolled = Math.min(room(), scrolled + o.top!))) as any;
+    const note = document.createElement('textarea'); // it belongs to the viewer, not to the page
+    note.getBoundingClientRect = () => rect(850 - scrolled, 900 - scrolled)();
+    Object.defineProperty(note, 'offsetHeight', { value: 50 });
+    el.append(note);
+    note.focus();
+    keyboard(350); // the screen is visible down to 450
+    expect(note.getBoundingClientRect().bottom).toBeLessThanOrEqual(450);
+  });
+
   it('finishes the text when the keyboard is closed with its own key', () => {
     const f = field(600, 640);
     keyboard(350);

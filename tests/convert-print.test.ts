@@ -34,6 +34,7 @@ describe('the pages handed to the print window', () => {
     const revoke = await print(5);
     expect(frame()).not.toBeNull();
     expect(revoke).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body); // or a hardware keyboard would type into the frame
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000); // but not for ever
     expect(frame()).toBeNull();
     expect(app.reportError).not.toHaveBeenCalled();

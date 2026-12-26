@@ -64,7 +64,7 @@ html[data-touch] .ui-dialog-x, html[data-touch] .ui-toast-x { min-width: 44px; m
 html[data-touch] .ui-toast-action { min-height: 36px; }
 html[data-touch] .ui-check { min-height: 44px; }
 html[data-touch] .ui-check input, html[data-touch] .ui-radios input { width: 20px; height: 20px; }
-html[data-touch] .ui-radios label { display: flex; align-items: center; min-height: 40px; }
+html[data-touch] .ui-radios label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 html[data-touch] .ui-range { min-height: 44px; }
 html[data-touch] .ui-color { width: 44px; height: 40px; }
 /* 16px stops Safari from zooming in on the field. Fields inside a PDF page keep the size the PDF gives them. */

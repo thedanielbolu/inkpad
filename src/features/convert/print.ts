@@ -158,6 +158,8 @@ export async function printImages(app: App, items: { url: string; w: number; h: 
     iframe.focus();
     win.focus();
     win.print();
+    // The frame stays on an iPad. Without this it would also keep the keys of a hardware keyboard to itself.
+    if (isIOS()) iframe.blur();
   } catch (err) {
     cleanup();
     app.reportError('Could not print', err);
