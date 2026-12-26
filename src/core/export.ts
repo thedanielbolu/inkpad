@@ -10,6 +10,7 @@
  *  - Each object's ObjectType.export() draws it; then `decoratePage`, `finalizeDoc` and
  *    `postProcess` hooks run. The result is re-opened with pdf.js as a self-check; if pages lost
  *    content the export is retried with every page rasterised.
+ *  - None of this happens when an `asIs` hook hands out finished bytes (a signed file without edits).
  */
 import {
   LineCapStyle,
@@ -238,6 +239,10 @@ interface Entry {
 
 /** Build the output PDF. */
 export async function exportPdf(app: App, opts: ExportOptions): Promise<ExportResult> {
+  for (const hk of app.registry.sortedHooks()) {
+    const bytes = hk.asIs?.(opts, app);
+    if (bytes) return { bytes, warnings: [], rasterized: false };
+  }
   const warnings: string[] = [];
   try {
     const raster = new Set<string>();

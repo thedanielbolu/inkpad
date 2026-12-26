@@ -11,13 +11,18 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-21 by Astra.
+Last updated 2026-12-26 by Claude.
 
-- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
-  `feature/round-three` is at v0.4.0. Typecheck, all 376 tests and the build pass.
-  `main` stays at v0.3.0.
+- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
+  at the owner's request.
+- `fix/keep-signature-on-save` keeps the signature when a signed PDF is saved again without a change.
+  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) is open and ready to merge when the owner decides.
+  Typecheck, all 391 tests and the build pass.
+- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open too. The copy of this note
+  on `feature/ipad-touch` describes it. Both branches merged together pass typecheck and all 506 tests.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and this branch's README.
+  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have the
+  signature fix yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -32,18 +37,22 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. Review PR #4. Leave the merge decision to the owner.
+1. PR #5 and PR #6 wait for the owner's decision. The one merged second gets a conflict in this note: keep the log
+   entries of both. PR #5's copy still lists the lost signature under Known problems and Next up. Take that out.
 2. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
 3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
+4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+   about saving signed files in 0.4.0 can go then.
 
 ## Not tested
 
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
+- PDFs signed with Acrobat or another app. Saving was tested with files signed by InkPad, and by a script for the
+  password-protected ones.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
@@ -59,7 +68,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
-  breaks any signature already in it.
+  breaks any signature already in it. So does saving after a change. The old signature field then stays in the file.
+  InkPad and pdf.js no longer list it when that file is opened later, but other readers may show a broken signature.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
@@ -72,13 +82,34 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - Mercury applies to the Mac app only. The web build keeps its own look for now. Open `/?ui=mercury` on
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
+- A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
+  doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
 - GitHub Pages is public at the owner’s request. Deploy manually with `pages.yml`. Only
-  `main` may deploy by default. It is behind the live site until PR #4 merges.
+  `main` may deploy by default.
 
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-26 · Claude · `fix/keep-signature-on-save` · Signed PDFs keep their signature
+
+- Every save built the file anew, which broke its signatures. A signed PDF, signed here or only opened, is now saved
+  byte for byte while nothing in it changed, in place and as a copy. The new export hook `asIs` does this before
+  anything is built. After an edit, form entry, page change or password change, saving works as before.
+- Also fixed: if the signed file couldn't be reopened after signing, the next save replaced it with an unsigned one.
+  After an edit, the Signatures panel said there were no signatures. It now says that none counts any more, and why.
+- Added 15 tests in [certsign-resave.test.ts](tests/certsign-resave.test.ts). They run the real dialogs, export, pdf.js
+  and qpdf. 14 fail on `main`. The other one checks that adding a password works as before. I also took out seven
+  parts of the fix one at a time, and a test failed each time.
+- On `e4f8afc`: typecheck, 391/391 tests and the build. In the Mac app from source, through its menus: sign, Save,
+  Save As, turn a page, undo, fill in a field, add a password, and save a signed file that was only opened. Checked
+  every file on disk with OpenSSL. The same run on `main` lost the signature at the first save.
+- Also on `e4f8afc`, in a browser: saving to a file handle, as a copy and as a download. After typing in a field and
+  turning a page, I reloaded without saving, restored the draft and undid it. The typed text was still saved. The
+  scripts are not in this repository.
+- Merged with `feature/ipad-touch` in a scratch copy: typecheck and 506/506 tests.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads
 

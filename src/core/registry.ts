@@ -216,6 +216,11 @@ export interface Importer {
 }
 
 export interface ExportHooks {
+  /**
+   * Asked first. Return finished bytes to write them exactly as they are and skip everything below, such as a signed
+   * file without edits: building it anew would break the signature. Return undefined to build the file.
+   */
+  asIs?(opts: ExportOptions, app: App): Uint8Array | void;
   /** Before anything is built (finish in-progress edits). */
   beforeExport?(opts: ExportOptions, app: App): void | Promise<void>;
   /** Transform a source's bytes before pdf-lib loads them (decrypt, fill form values...). Return undefined to keep. */
