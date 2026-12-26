@@ -49,7 +49,9 @@ function lookupArray(pdf: PDFDocument, v: PDFObject | undefined): PDFArray | und
   return o instanceof PDFArray ? o : undefined;
 }
 
-const KEEP_ANNOTS = new Set(['/Link', '/Widget']);
+/** What the boxes for comments and attached files take off the pages, by annotation subtype. */
+const isComment = (subtype: string) => subtype !== 'Link' && subtype !== 'Widget';
+const isAttachment = (subtype: string) => subtype === 'FileAttachment';
 const BAD_ACTIONS = new Set(['/JavaScript', '/Launch', '/SubmitForm', '/ImportData', '/Rendition', '/GoToE', '/RichMediaExecute']);
 
 function actionIsBad(pdf: PDFDocument, a: PDFObject | undefined): boolean {
@@ -69,6 +71,24 @@ function annotName(d: PDFDict): string {
     return nm && typeof nm.decodeText === 'function' ? String(nm.decodeText()) : '';
   } catch {
     return '';
+  }
+}
+
+/**
+ * Take removed annotations out of the tags of an accessible PDF, which point to them. A tag that held nothing else
+ * only keeps its place, because its alternative text can say the same as the comment.
+ */
+function untag(pdf: PDFDocument, gone: Set<PDFObject>) {
+  const place = new Set(['Type', 'S', 'P', 'Pg'].map(N));
+  for (const [, tag] of pdf.context.enumerateIndirectObjects()) {
+    const k = tag instanceof PDFDict ? tag.get(N('K')) : undefined;
+    if (!k) continue;
+    const kids = lookupArray(pdf, k)?.asArray() ?? [k];
+    const left = kids.filter((v) => !gone.has(lookupDict(pdf, v)?.get(N('Obj')) as PDFObject));
+    if (left.length === kids.length) continue;
+    const d = tag as PDFDict;
+    if (left.length) d.set(N('K'), pdf.context.obj(left));
+    else for (const key of d.keys()) if (!place.has(key)) d.delete(key);
   }
 }
 
@@ -119,8 +139,12 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     for (const p of pages) p.node.delete(N('AA'));
     cleanOutlineActions(pdf, lookupDict(pdf, cat.get(N('Outlines'))));
   }
-  for (const p of pages) {
-    const annots = lookupArray(pdf, p.node.get(N('Annots')));
+  // Every page the file still holds, also those left out of an extract: tags can point to a comment on any of them.
+  const held = new Set<PDFDict>(pages.map((p) => p.node));
+  for (const [, v] of pdf.context.enumerateIndirectObjects()) if (v instanceof PDFDict && isPageDict(v)) held.add(v);
+  const gone = new Set<PDFObject>();
+  for (const page of held) {
+    const annots = lookupArray(pdf, page.get(N('Annots')));
     if (!annots) continue;
     const keep: PDFObject[] = [];
     const kept = new Set<PDFObject>();
@@ -134,12 +158,13 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     for (const { a, d } of list) {
       if (!d) continue;
       const sub = d.get(N('Subtype'));
-      const st = sub instanceof PDFName ? sub.toString() : '';
-      if (o.comments && !KEEP_ANNOTS.has(st) && !isOurs(d)) {
-        const parent = d.get(N('Parent')) || d.get(N('IRT'));
-        if (!parent || !kept.has(parent)) continue;
+      const st = sub instanceof PDFName ? sub.decodeText() : '';
+      const parent = d.get(N('Parent')) || d.get(N('IRT'));
+      const ours = isOurs(d) || (!!parent && kept.has(parent));
+      if ((isComment(st) && o.comments && !ours) || (isAttachment(st) && o.attachments)) {
+        gone.add(a);
+        continue;
       }
-      if (o.attachments && st === '/FileAttachment') continue;
       if (o.scripts) {
         d.delete(N('AA'));
         if (actionIsBad(pdf, d.get(N('A')))) d.delete(N('A'));
@@ -148,10 +173,13 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
       kept.add(a);
     }
     if (keep.length !== annots.size()) {
-      if (keep.length) p.node.set(N('Annots'), pdf.context.obj(keep));
-      else p.node.delete(N('Annots'));
+      if (keep.length) page.set(N('Annots'), pdf.context.obj(keep));
+      else page.delete(N('Annots'));
     }
   }
+  // Tags point to annotations, and actions can too. Whatever still does must not keep a removed one in the file.
+  if (gone.size && cat.has(N('StructTreeRoot'))) untag(pdf, gone);
+  for (const a of gone) if (a instanceof PDFRef) pdf.context.delete(a);
   if (o.bookmarks) {
     cat.delete(N('Outlines'));
     const mode = cat.get(N('PageMode'));
@@ -287,6 +315,12 @@ export function collectGarbage(pdf: PDFDocument): number {
     }
   }
   return removed;
+}
+
+/** beforeExport hook: say which annotations will be gone, for the self-check and for pages saved as images. */
+export function announceRemovals(opts: ExportOptions, app: App) {
+  const s = sanitizeOptions(app);
+  if (s?.comments || s?.attachments) opts.removedAnnotations = (subtype) => (s.comments && isComment(subtype)) || (s.attachments && isAttachment(subtype));
 }
 
 /** finalizeDoc hook (runs last among document hooks). */
