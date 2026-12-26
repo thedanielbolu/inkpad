@@ -874,6 +874,15 @@ export class Viewer extends Emitter<ViewerEvents> {
     window.addEventListener('pointercancel', up);
   }
 
+  /**
+   * Every point a move went through, in page coordinates. Browsers send one move a frame, and Safari on iPad far
+   * fewer, with the points in between packed inside it. A drawing needs them all.
+   */
+  trail(pv: PageView, move: PointerEvent): { x: number; y: number; ev: PointerEvent }[] {
+    const all = move.getCoalescedEvents?.() ?? [];
+    return (all.length ? all : [move]).map((ev) => ({ ...this.clientToPage(pv, ev.clientX, ev.clientY), ev }));
+  }
+
   get isDragging() {
     return this.dragging;
   }
