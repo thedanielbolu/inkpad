@@ -11,13 +11,19 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-21 by Astra.
+Last updated 2026-12-26 by Claude.
 
-- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
-  `feature/round-three` is at v0.4.0. Typecheck, all 376 tests and the build pass.
-  `main` stays at v0.3.0.
+- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
+  at the owner's request.
+- `fix/hidden-info-keeps-text` makes Remove Hidden Information work on PDFs with comments from another app. The
+  pages stay text and the comments are really gone. [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) is open
+  and ready to merge when the owner decides. Typecheck, all 400 tests and the build pass.
+- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, and
+  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6), signatures that survive another save, are open too. The copies
+  of this note on their branches describe them. All three merged together pass typecheck and all 530 tests.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and this branch's README.
+  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have
+  this fix yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -29,22 +35,28 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `fix/hidden-info-keeps-text` | The self-check in `src/core/export.ts` and `src/core/pdf.ts`, `src/features/protect/sanitize.ts`, `tests/protect*.test.ts` | 2026-12-26 |
 
 ## Next up
 
-1. Review PR #4. Leave the merge decision to the owner.
-2. Set up a Developer ID Application certificate with its private key and a `notarytool`
+1. PR #5, PR #6 and PR #7 wait for the owner's decision and can be merged in any order. Only
+   this note conflicts: keep the log entries of all of them. PR #5's copy still lists Remove Hidden Information under
+   Known problems and Next up. Take that out.
+2. Leave nothing of the other pages in a file after extracting or deleting pages. See Known problems. 0.4.0 has this
+   problem too.
+3. Take removed comments off the screen as well. See Known problems.
+4. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+5. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
+6. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
 
 ## Not tested
 
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
+- Removing comments that Acrobat wrote. Tested with comments from Preview's PDF engine, and with a script that adds
+  comments to a tagged PDF the way the PDF standard describes.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
@@ -58,6 +70,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   can keep a draft for the same file at a time.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
+- **Extracting or deleting pages** leaves data of the other pages inside the saved file, although no viewer shows them.
+  Splitting makes its files the same way. Don't rely on it to share only a part of a confidential PDF. Remove Hidden
+  Information cleans it out, except for the tags of an accessible PDF.
+- **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
+  that file is opened again.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
   breaks any signature already in it.
@@ -75,11 +92,30 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - Files stay on the user's device. The one network request is the OCR language download.
 - GitHub Pages is public at the owner’s request. Deploy manually with `pages.yml`. Only
-  `main` may deploy by default. It is behind the live site until PR #4 merges.
+  `main` may deploy by default.
 
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-26 · Claude · `fix/hidden-info-keeps-text` · Hidden information goes, text stays
+
+- If a PDF had comments from another app, Remove Hidden Information saved every page as an image, and the comments could
+  still be read in it. The self-check took them for lost content. It now leaves out the kinds of annotations that are
+  removed on purpose and still counts everything else, form fields included.
+- Because the comments really go now, I also fixed where they stayed behind: on pages that are saved as images anyway,
+  such as redacted ones, and in the file through the tags of an accessible PDF, through an action or in an extract
+  without their page. The dialog said “none found” for them and now counts them.
+- Added 24 tests in [protect-sanitize.test.ts](tests/protect-sanitize.test.ts). They run the real command, export and
+  pdf.js. 22 fail on `main`. I also took out 23 parts of the fix one at a time, and a test failed each time.
+- On `6d2d2ad`: typecheck, 400/400 tests and the build. In the Mac app from source, through its menus: save over the
+  original, extract, flatten, compress, a redacted page, a tagged PDF, only attached files, and a page that loses its
+  text on purpose. Checked every file with PDFKit, `qpdf --check` and a scan of all strings and streams. On `main`,
+  saving the first of these files gave images with the comments in them.
+- Also on `6d2d2ad`: added comments to 396 PDFs that come with macOS and removed them again. All keep their text, and no
+  comment is left. The scripts are not in this repository.
+- Merged with both open pull requests in a scratch copy: typecheck and 530/530 tests.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads
 
