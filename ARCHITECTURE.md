@@ -90,6 +90,9 @@ Rules:
    children / `textContent`, or `esc()`.
 4. No network, except the OCR feature downloading language data. Everything else stays on the device.
 5. File access only through `app.platform` (`pickFiles`, `saveFile`, `saveFiles`) or `app.saveCopy(bytes, name)`.
+   Never start a download any other way: Safari on iPad needs special care, explained in `platform.ts`. Both return
+   nothing saved (`null` or 0) unless they know better, so don't drop anything before that. Report a saved file with
+   `app.announceSaved(result)`.
 6. Mutations go through the store so undo works: `store.addObj / updateObj / updateObjs / removeObjs / transact`.
    For drags: `const before = store.checkpoint()`, mutate the objects, `store.touch({pages:[id], live:true})`
    while moving, then `store.commit(before, 'Label', {pages:[id]})`.
@@ -104,6 +107,12 @@ tool, two fingers scroll and zoom, and a stylus draws at once while fingers scro
 * A tool's `pointerDown` can run a moment after the finger lands, or only as it lifts. `e.drag` and listeners for the
   next `pointerup` still work.
 * A long press arrives as `contextmenu`. Don't hide an action behind hover, a key or a right-click alone.
+* Safari on iPad packs many finger positions into one move. A tool that needs them all, such as the pen, gets them from
+  `app.viewer.trail(e.pv, ev)`.
+* Focus a text field during the tap, and only once. An iPad then shows its keyboard, and a second `focus()` would stop
+  it. `touch.ts` keeps the field above the keyboard.
+* Close a layer that covers the page with `onPressOutside()` from `core/ui`, or the end of the tap presses what is
+  underneath.
 * A view that scrolls by itself, such as Compare, gets two-finger scrolling and zooming from `onTwoFingers()` in `core/ui`.
 * `html[data-touch]` is set on touch screens. Use it to make targets about 44 px.
 * `Tool.hint` is reworded for touch by itself, and `touchHint` replaces it. Wrap a toast that says "click" or names a

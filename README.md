@@ -41,7 +41,7 @@ See the [release notes and checksums](https://github.com/thedanielbolu/inkpad/re
 - **Edit and organize.** Change text, add images and links, then drag pages to reorder them. Insert, rotate, duplicate, replace, extract, split or combine pages.
 - **Protect.** Add or remove password protection, remove hidden information, or find and redact text and areas. To remove sensitive content, apply redactions, save a copy and reopen it to check the result. White-out only covers the page visually.
 - **Print and export.** Print, compress a PDF, create PDFs from images or export pages to images, text or Word.
-- **Work by touch.** On an iPad or another touch screen, drag with one finger to scroll or use a tool, and use two fingers to scroll and zoom. A stylus draws while your fingers scroll. Touch and hold an item for its menu. This has been tested with simulated touch, and not yet on a physical iPad.
+- **Work by touch.** On an iPad or another touch screen, drag with one finger to scroll or use a tool, and use two fingers to scroll and zoom. A stylus draws while your fingers scroll. Touch and hold an item for its menu. In Safari on an iPad, **Share → Add to Home Screen** opens InkPad like an app. This has been tested in Apple's iPad simulator, and not yet on a physical iPad.
 
 ### Certificates and saving
 
