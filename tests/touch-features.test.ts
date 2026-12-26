@@ -68,6 +68,25 @@ describe('a sticky note', () => {
     send(page(), 'pointerup');
     expect(during).toContain('comments-pop-text');
   });
+
+  it('asks for the focus once, because asking twice stops an iPad keyboard on its way up', async () => {
+    app.setTool('comments-note');
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    send(page(), 'pointerdown');
+    send(page(), 'pointerup');
+    await later(60);
+    const field = document.querySelector('.comments-pop-text');
+    expect(document.activeElement).toBe(field);
+    expect(focus.mock.contexts.filter((el) => el === field)).toHaveLength(1);
+  });
+
+  it('gets the cursor back when a mouse press moves it to the page', async () => {
+    app.setTool('comments-note');
+    send(page(), 'pointerdown', 'mouse');
+    app.viewer.el.focus();
+    await later(60);
+    expect(document.activeElement?.className).toContain('comments-pop-text');
+  });
 });
 
 describe('the text format bar', () => {

@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onTwoFingers, touchText } from '../src/core/ui';
-import { TouchInput, isDirect } from '../src/ui/touch';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dialog, onTwoFingers, touchText } from '../src/core/ui';
+import { TouchInput, initTouch, isDirect } from '../src/ui/touch';
 
 describe('touchText', () => {
   it('leaves text alone when a mouse is in use', () => {
@@ -321,13 +321,16 @@ describe('the on-screen keyboard', () => {
   let screen: any;
   let el: HTMLElement;
   let pagesEl: HTMLElement;
+  let commitEdits: any;
   const field = (top: number, bottom: number) => {
     const f = document.createElement('textarea');
     f.getBoundingClientRect = rect(top, bottom);
+    Object.defineProperty(f, 'offsetHeight', { value: bottom - top });
     pagesEl.append(f);
     f.focus();
     return f;
   };
+  const inFocus = (yes: boolean) => vi.spyOn(document, 'hasFocus').mockReturnValue(yes);
   const keyboard = (height: number) => {
     screen.height = 800 - height;
     screen.dispatchEvent(new Event('resize'));
@@ -343,12 +346,14 @@ describe('the on-screen keyboard', () => {
     document.body.append(el);
     el.getBoundingClientRect = rect(100, 800);
     el.scrollBy = vi.fn() as any;
-    new TouchInput({ on() {} } as any, { el, pagesEl } as any);
+    new TouchInput({ on() {} } as any, { el, pagesEl, commitEdits: (commitEdits = vi.fn()) } as any);
+    inFocus(true);
   });
   afterEach(() => {
     document.documentElement.removeAttribute('data-touch');
     document.body.replaceChildren();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('does not cover what is being typed in', () => {
@@ -373,5 +378,167 @@ describe('the on-screen keyboard', () => {
     document.documentElement.removeAttribute('data-touch');
     keyboard(350);
     expect(el.scrollBy).not.toHaveBeenCalled();
+  });
+
+  describe('when Safari moves the whole window up for it', () => {
+    beforeEach(() => {
+      screen.scale = 1;
+      vi.stubGlobal('scrollTo', vi.fn(() => (screen.offsetTop = 0)));
+    });
+
+    it('puts the window back, so the toolbar stays, and moves the page instead', () => {
+      field(600, 640);
+      screen.offsetTop = 350;
+      keyboard(350);
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+      expect(el.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 640 + 16 - 450 }));
+      // Again while typing, as soon as Safari follows the cursor.
+      screen.offsetTop = 40;
+      screen.dispatchEvent(new Event('scroll'));
+      expect(window.scrollTo).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves it to Safari when the field is too tall to fit, or outside the pages, or the screen is zoomed in', () => {
+      const f = field(200, 780);
+      screen.offsetTop = 350;
+      keyboard(350);
+      f.remove();
+      const input = document.createElement('input');
+      document.body.append(input);
+      input.focus();
+      keyboard(350);
+      input.remove();
+      field(600, 640);
+      screen.scale = 2;
+      keyboard(350);
+      expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+  });
+
+  it('finishes the text when the keyboard is closed with its own key', () => {
+    const f = field(600, 640);
+    keyboard(350);
+    inFocus(false); // that key takes the page out of focus as well
+    keyboard(0);
+    expect(commitEdits).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(f);
+    expect(pagesEl.style.paddingBottom).toBe('');
+  });
+
+  it('keeps the text open when a hardware keyboard takes over, or the keyboard never was up', () => {
+    const f = field(600, 640);
+    keyboard(350);
+    keyboard(0);
+    inFocus(false);
+    keyboard(0);
+    expect(commitEdits).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(f);
+  });
+});
+
+describe('on the whole page', () => {
+  const press = (type: string, target: Element, kind = 'touch') =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: kind, clientX: 5, clientY: 5 }));
+  let button: HTMLElement;
+  let input: HTMLInputElement;
+
+  beforeAll(() => initTouch());
+  beforeEach(() => {
+    document.documentElement.setAttribute('data-touch', '');
+    button = document.body.appendChild(document.createElement('button'));
+    input = document.body.appendChild(document.createElement('input'));
+  });
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-touch');
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  describe('a field that a tap puts the cursor in', () => {
+    const tap = () => {
+      press('pointerdown', button);
+      input.focus();
+      const again = vi.spyOn(input, 'focus');
+      button.click();
+      return again;
+    };
+    it('asks for the keyboard again when the page itself was out of focus', () => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      expect(tap()).toHaveBeenCalledTimes(1);
+    });
+    it('does not when the page has the focus, since a second request stops a keyboard on its way up', () => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      expect(tap()).not.toHaveBeenCalled();
+    });
+    it('is left alone by a later tap somewhere else', () => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      const again = tap();
+      again.mockClear();
+      press('pointerdown', button);
+      button.click();
+      expect(again).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a hold', () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const menu = vi.fn();
+    beforeEach(() => {
+      menu.mockClear();
+      button.addEventListener('contextmenu', menu);
+    });
+    it('opens the menu', async () => {
+      press('pointerdown', button);
+      await wait(560);
+      expect(menu).toHaveBeenCalledTimes(1);
+      press('pointerup', button);
+    });
+    it('is not a quick tap that the page was too busy to see end', async () => {
+      press('pointerdown', button);
+      setTimeout(() => press('pointerup', button), 510); // the finger is up, but that event waits in line behind our timer
+      const until = performance.now() + 650;
+      while (performance.now() < until); // drawing a heavy page
+      await wait(150);
+      expect(menu).not.toHaveBeenCalled();
+    });
+    it('still counts when the page was busy and the finger is really down', async () => {
+      press('pointerdown', button);
+      const until = performance.now() + 650;
+      while (performance.now() < until);
+      await wait(150);
+      expect(menu).toHaveBeenCalledTimes(1);
+      press('pointerup', button);
+    });
+  });
+
+  describe('a tap beside a dialog', () => {
+    const open = () => {
+      const closed = vi.fn();
+      const d = dialog({ title: 'Question' });
+      void d.result.then(closed);
+      return { d, backdrop: document.querySelector<HTMLElement>('.ui-backdrop')! };
+    };
+    const isOpen = () => !!document.querySelector('.ui-dialog');
+
+    it('closes it only at the end, or the rest of the tap would press what is underneath', () => {
+      const { backdrop } = open();
+      press('pointerdown', backdrop);
+      press('pointerup', backdrop);
+      expect(isOpen()).toBe(true);
+      backdrop.click();
+      expect(isOpen()).toBe(false);
+    });
+    it('closes it at once with a mouse', () => {
+      const { backdrop } = open();
+      press('pointerdown', backdrop, 'mouse');
+      expect(isOpen()).toBe(false);
+    });
+    it('does not close it when the press began inside', () => {
+      const { d, backdrop } = open();
+      press('pointerdown', d.el);
+      backdrop.click(); // what a browser sends when the finger slid from the dialog onto the backdrop
+      expect(isOpen()).toBe(true);
+      d.close();
+    });
   });
 });

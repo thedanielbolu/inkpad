@@ -131,13 +131,14 @@ export class ThreadPopover {
     this.reposition();
     const f = opts.focus;
     if (f) {
+      const t = f === 'reply' ? this.reply : this.text;
       const focus = () => {
-        const t = f === 'reply' ? this.reply : this.text;
+        if (document.activeElement === t) return;
         t.focus({ preventScroll: true });
         if (f === 'text') t.setSelectionRange(t.value.length, t.value.length);
       };
-      // An iPad shows its keyboard only for a focus made during the tap itself. Focus again after it, because a
-      // mouse press moves the focus to the page.
+      // An iPad shows its keyboard only for a focus made during the tap itself. A mouse press then moves the focus to
+      // the page, so look again after it. Focusing twice would stop the iPad's keyboard on its way up.
       focus();
       requestAnimationFrame(() => {
         if (!this.el || this.objId !== id) return;

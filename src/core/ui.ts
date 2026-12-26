@@ -162,6 +162,21 @@ export interface DialogHandle {
   result: Promise<string | null>;
 }
 
+/**
+ * Close a layer at a press on the layer itself rather than on what it holds. A finger or stylus sends a click as well
+ * once it lifts, and that would press whatever is underneath if the layer were gone by then. So wait for the click.
+ */
+export function onPressOutside(layer: HTMLElement, close: () => void) {
+  let pressed = false;
+  layer.addEventListener('pointerdown', (e) => {
+    pressed = e.target === layer;
+    if (pressed && e.pointerType !== 'touch' && e.pointerType !== 'pen') close();
+  });
+  layer.addEventListener('click', (e) => {
+    if (pressed && e.target === layer) close();
+  });
+}
+
 /** Open a modal dialog. Resolves with the clicked action's value or null. */
 export function dialog(o: DialogOptions): DialogHandle {
   const backdrop = h('div', { class: 'ui-backdrop' });
@@ -204,9 +219,7 @@ export function dialog(o: DialogOptions): DialogHandle {
   for (const a of o.actions || [{ label: 'OK', primary: true }]) {
     footer.append(h('button', { class: `ui-btn ${a.primary ? 'ui-btn-primary' : ''} ${a.danger ? 'ui-btn-danger' : ''}`, onclick: () => click(a) }, a.label));
   }
-  backdrop.addEventListener('pointerdown', (e) => {
-    if (e.target === backdrop) close(o.dismissValue ?? null);
-  });
+  onPressOutside(backdrop, () => close(o.dismissValue ?? null));
   document.addEventListener('keydown', onKey, true);
   document.body.append(backdrop);
   requestAnimationFrame(() => (o.focus || (body.querySelector('input,select,textarea,button') as HTMLElement) || (footer.querySelector('.ui-btn-primary') as HTMLElement))?.focus());

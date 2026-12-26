@@ -12,7 +12,7 @@
 import { Copy, Ellipsis, Pencil, SlidersHorizontal, Trash2 } from 'lucide-static';
 import type { App } from '../core/app';
 import { h, toast } from '../core/ui';
-import { clamp } from '../core/util';
+import { clamp, isIOS } from '../core/util';
 import type { PageView, PressTarget, Viewer } from './viewer';
 
 /** Finger travel, in CSS px, before a press counts as a drag. */
@@ -32,6 +32,8 @@ export function isDirect(e: { pointerType: string }): boolean {
 
 export const touchActive = () => document.documentElement.hasAttribute('data-touch');
 
+const isField = (el: unknown): el is HTMLElement => el instanceof HTMLElement && (el.isContentEditable || el.matches('input,textarea'));
+
 // ------------------------------------------------------------------ document-wide setup
 
 export function initTouch() {
@@ -44,17 +46,31 @@ export function initTouch() {
 
   // Safari on iOS zooms the whole page when a field with small text gets focus. This stops that;
   // people can still pinch to zoom. Other browsers would honour it for pinching, so leave them alone.
-  if (/iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  if (isIOS()) {
     const meta = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
     if (meta && !/maximum-scale/.test(meta.content)) meta.content += ', maximum-scale=1';
   }
   installLongPress();
+  document.addEventListener('pointerdown', () => (justFocused = null), true);
+  document.addEventListener('focusin', (e) => (justFocused = isField(e.target) ? e.target : null), true);
+  document.addEventListener('click', askForKeyboard);
+}
+
+/** The field that got the focus during the current tap. */
+let justFocused: HTMLElement | null = null;
+
+/**
+ * Safari on iPad shows no keyboard for a field that a tap focuses while the page itself is out of focus, as it is after
+ * the keyboard was closed with its own key, or on return from another tab. Asking again as the tap ends does work.
+ */
+function askForKeyboard() {
+  if (justFocused && justFocused === document.activeElement && touchActive() && !document.hasFocus()) justFocused.focus({ preventScroll: true });
 }
 
 /** Fire `contextmenu` after a still press. Browsers that send their own keep theirs. */
 function installLongPress() {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let at: { id: number; x: number; y: number } | null = null;
+  let at: { id: number; x: number; y: number; due: number } | null = null;
   let firedAt = -Infinity;
   let swallowTap = false;
   const stop = () => {
@@ -67,16 +83,23 @@ function installLongPress() {
     if (!isDirect(e) || !e.isPrimary) return;
     const target = e.target as HTMLElement;
     if (target.isContentEditable || target.closest?.('input,textarea,select,[data-no-longpress]')) return;
-    at = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    timer = setTimeout(() => {
+    at = { id: e.pointerId, x: e.clientX, y: e.clientY, due: performance.now() + LONG_PRESS_MS };
+    const open = () => {
       if (!at) return;
+      if (performance.now() - at.due > 50) {
+        // The page was busy. The finger may be up already, with that event still waiting its turn.
+        at.due = Infinity;
+        timer = setTimeout(open, 50);
+        return;
+      }
       const { x, y } = at;
       stop();
       firedAt = performance.now();
       const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 });
       // Only a handler that opened something calls preventDefault. Then lifting the finger is not a tap.
       swallowTap = !target.dispatchEvent(ev);
-    }, LONG_PRESS_MS);
+    };
+    timer = setTimeout(open, LONG_PRESS_MS);
   }, true);
   document.addEventListener('pointermove', (e) => {
     if (at && e.pointerId === at.id && Math.hypot(e.clientX - at.x, e.clientY - at.y) > SLOP) stop();
@@ -415,6 +438,7 @@ export class TouchInput {
   private touchEnd(e: TouchEvent) {
     if (this.pinch && !this.pair(e)) this.endPinch();
     if (this.handled && e.cancelable) e.preventDefault();
+    askForKeyboard();
     if (!e.touches.length) this.claimed = this.handled = false;
   }
 
@@ -441,22 +465,39 @@ export class TouchInput {
   private watchKeyboard() {
     const screen = window.visualViewport;
     if (!screen) return;
-    const { el, pagesEl } = this.viewer;
-    const reveal = () => {
-      const field = document.activeElement as HTMLElement | null;
-      const typing = touchActive() && !!field && el.contains(field) && (field.isContentEditable || field.matches('input,textarea'));
+    const { viewer } = this;
+    const { el, pagesEl } = viewer;
+    let up = false;
+    const update = () => {
+      const focused = document.activeElement;
+      let field = touchActive() && isField(focused) && el.contains(focused) ? focused : null;
       const view = el.getBoundingClientRect();
+      const shown = screen.height < view.bottom;
+      const closed = up && !shown;
+      up = shown;
+      if (closed && field && !document.hasFocus()) {
+        // The keyboard's own key closed it: the person is done typing. Safari would leave the field half in focus,
+        // and then show no keyboard for the next one either.
+        viewer.commitEdits();
+        field.blur();
+        field = null;
+      }
+      // Safari moves the whole window up to show a field, and the toolbar out of sight. Put it back, since moving the
+      // page is enough. Only a field too tall for the space that is left needs Safari's way.
+      const fits = !!field && field.offsetHeight + 80 < Math.min(view.bottom, screen.height) - view.top;
+      if (fits && screen.offsetTop > 0 && screen.scale === 1) window.scrollTo(0, 0);
       const bottom = Math.min(view.bottom, screen.offsetTop + screen.height);
       // Room below the last page, so that it can move up as well.
-      pagesEl.style.paddingBottom = typing && bottom < view.bottom ? `${view.bottom - bottom + 24}px` : '';
-      if (!typing) return;
-      const r = field!.getBoundingClientRect();
+      pagesEl.style.paddingBottom = field && bottom < view.bottom ? `${view.bottom - bottom + 24}px` : '';
+      if (!field) return;
+      const r = field.getBoundingClientRect();
       const by = Math.min(r.bottom + 16 - bottom, r.top - view.top - 64); // never push its top out of sight
       if (by > 0) el.scrollBy({ top: by, behavior: 'instant' as ScrollBehavior });
     };
-    screen.addEventListener('resize', reveal);
+    screen.addEventListener('resize', update);
+    screen.addEventListener('scroll', update);
     // The keyboard is already up when moving from one field to the next.
-    el.addEventListener('focusin', () => requestAnimationFrame(reveal));
+    el.addEventListener('focusin', () => requestAnimationFrame(update));
   }
 }
 
