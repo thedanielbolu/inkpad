@@ -876,10 +876,11 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   /**
    * Every point a move went through, in page coordinates. Browsers send one move a frame, and Safari on iPad far
-   * fewer, with the points in between packed inside it. A drawing needs them all.
+   * fewer, with the points in between packed inside it. A drawing needs them all. Except from a mouse: on Windows those
+   * are whole pixels, a step apart, and would turn a smooth line into a staircase.
    */
   trail(pv: PageView, move: PointerEvent): { x: number; y: number; ev: PointerEvent }[] {
-    const all = move.getCoalescedEvents?.() ?? [];
+    const all = (move.pointerType !== 'mouse' && move.getCoalescedEvents?.()) || [];
     return (all.length ? all : [move]).map((ev) => ({ ...this.clientToPage(pv, ev.clientX, ev.clientY), ev }));
   }
 

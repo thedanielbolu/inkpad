@@ -142,7 +142,9 @@ const penTool: Tool = {
       if (pts.length > before) redraw();
     }, () => {
       root.remove();
-      const stroke = simplify(pts, 0.3 / Math.max(0.25, app.viewer.scale)).map((p) => [f2(p[0]), f2(p[1]), p[2] ?? 0.5]);
+      // An iPad reports half pixels, many times a frame. More slack for those keeps the steps between them out of the line.
+      const slack = e.ev.pointerType === 'mouse' ? 0.3 : 0.5;
+      const stroke = simplify(pts, slack / Math.max(0.25, app.viewer.scale)).map((p) => [f2(p[0]), f2(p[1]), p[2] ?? 0.5]);
       const same = merge && merge.type === INK && colorOf(merge.color) === colorOf(style.color) && widthOf(merge) === width && (merge.opacity ?? 1) === (style.opacity ?? 1);
       if (same) {
         const strokes = [...inkStrokes(merge), stroke];

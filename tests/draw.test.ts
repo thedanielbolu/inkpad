@@ -48,14 +48,33 @@ afterEach(() => {
 });
 
 describe('drawing when the browser packs many points into one move', () => {
-  it.each(['touch', 'pen', 'mouse'])('keeps the curve of a %s stroke', (kind) => {
+  const heights = () => (drawn()[0].strokes as number[][][])[0].map((p) => Math.round(p[1] * app.viewer.scale));
+
+  it.each(['touch', 'pen'])('keeps the curve of a %s stroke', (kind) => {
     app.setTool('draw-pen');
     stroke([[100, 100], [130, 60], [160, 100], [190, 140], [220, 100]], kind);
-    const { scale } = app.viewer;
+    expect(Math.min(...heights())).toBe(60);
+    expect(Math.max(...heights())).toBe(140);
+  });
+
+  it('leaves out what a mouse packs in, because on Windows those are whole pixels that make a staircase', () => {
+    app.setTool('draw-pen');
+    stroke([[100, 100], [101, 100], [101, 101], [102, 101], [102, 102], [103, 102], [130, 110]], 'mouse');
+    expect(heights()).toEqual([100, 110]);
+  });
+
+  it('draws a smooth line although an iPad reports half pixels, 240 times a second', () => {
+    app.setTool('draw-pen');
+    const half = (v: number) => Math.round(v * 2) / 2;
+    stroke(Array.from({ length: 321 }, (_, i): At => [half(100 + i * 1.25), half(200 + 40 * Math.sin(i / 28))]), 'pen');
+    // How much the line turns, against the smooth curve it came from: about 280 degrees.
     const [pts] = drawn()[0].strokes as number[][][];
-    const y = pts.map((p) => Math.round(p[1] * scale));
-    expect(Math.min(...y)).toBe(60);
-    expect(Math.max(...y)).toBe(140);
+    let turned = 0;
+    for (let i = 2; i < pts.length; i++) {
+      const way = (k: number) => Math.atan2(pts[k][1] - pts[k - 1][1], pts[k][0] - pts[k - 1][0]);
+      turned += Math.abs(way(i) - way(i - 1));
+    }
+    expect((turned * 180) / Math.PI).toBeLessThan(400);
   });
 
   it('erases what the finger passed over, not what lies on a straight line between its ends', () => {
