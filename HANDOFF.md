@@ -25,6 +25,8 @@ Last updated 2026-12-26 by Claude.
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
+- The owner's Mac runs a local build of PR #5 and [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) together, made before either was merged.
+  It says 0.4.0, build 0.4.0.1226, and isn't published.
 
 ## Working on now
 
@@ -35,12 +37,13 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) waits for the owner's decision. After a merge, ask the
-   owner before running `pages.yml` from `main` to put touch support on the public site.
+1. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) and [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) wait for the
+   owner's decision. Only this file conflicts between them. After a merge, ask the owner before running `pages.yml`
+   from `main` to update the public site.
 2. Try it on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
    that takes nothing but its address.
-3. Keep the signature when a signed PDF is saved again without a change. See Known problems. This affects the Mac app
-   and 0.4.0 as well.
+3. Keep pages editable when hidden information is removed. See Known problems. Claude has started on it in
+   `fix/hidden-info-keeps-text`.
 4. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
    needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
@@ -74,9 +77,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
-  breaks any signature already in it. That includes saving a signed PDF again without a change, which replaces the
-  signed file with one whose signature no longer counts. Idea from a review: hand out the signed bytes again until the
-  store's `history` event or `externalChange` fires.
+  breaks any signature already in it. On this branch and in 0.4.0, saving a signed PDF again without a change does that
+  too. [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) fixes it.
+- **Remove Hidden Information** saves every page as a picture if the PDF has comments from another app. Text can't be
+  selected any more and form fields are gone. 0.4.0 does this too. The check in `src/core/export.ts` takes the removed
+  comments for lost content.
 - **An iPad page without https**, such as a dev server over Wi-Fi, has no share window. Saving falls back to a download
   there, and InkPad never counts it as saved.
 - **Copy in the iPad's share window** counts as saved too, and Print probably does, because Safari doesn't say what
@@ -105,6 +110,20 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-26 · Claude · `feature/ipad-touch` · Mac app built from both open pull requests
+
+- Built the Apple silicon app from this branch and `fix/keep-signature-on-save` ([PR #6](https://github.com/thedanielbolu/inkpad/pull/6))
+  together, in a copy outside the project, and installed it on the owner's Mac at their request. Nothing was merged and
+  no code changed.
+- Two settings were given on the command line only: an ad-hoc signature (`-c.mac.identity=-`) and a build number of its
+  own (`-c.buildVersion=0.4.0.1226`), so it can be told apart from the published 0.4.0.
+- Checked in the packaged app: the start screen in light and dark. A text box, a highlight and a turned page were there
+  after saving and reopening. A signed PDF kept the same bytes when it was saved without a change, and after a change
+  was undone. The installed copy starts normally and opens a PDF the way Finder does.
+- On this branch I also ran typecheck, all 491 tests and the build again. They pass.
+- Not checked: the Intel app, or a downloaded copy under quarantine.
+- Left: a new version number and a signed release once both pull requests are merged.
 
 ### 2026-12-26 · Claude · `feature/ipad-touch` · iPad problems fixed and checked in the simulator
 
