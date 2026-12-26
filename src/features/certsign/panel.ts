@@ -9,6 +9,8 @@ export interface PanelState {
   phase: 'idle' | 'checking' | 'done';
   reports: SignatureReport[];
   error?: string;
+  /** Signed when it was opened, but saved with changes since. No readable signature is left. */
+  lost?: boolean;
 }
 
 const TILE: Record<SigStatus, { cls: string; icon: string }> = {
@@ -20,9 +22,9 @@ const TILE: Record<SigStatus, { cls: string; icon: string }> = {
 };
 
 /** One-line summary for toasts and the panel header. */
-export function overallSummary(reports: SignatureReport[]) {
+export function overallSummary(reports: SignatureReport[], lost = false) {
   const n = reports.length;
-  if (!n) return 'This document has no digital signatures.';
+  if (!n) return lost ? 'This document has no digital signatures that still count, because it was changed after it was signed.' : 'This document has no digital signatures.';
   const bad = reports.filter((r) => r.status === 'changed' || r.status === 'invalid').length;
   const warn = reports.filter((r) => r.status === 'appended' || r.status === 'unsupported').length;
   const noun = n === 1 ? 'signature' : 'signatures';
@@ -98,7 +100,8 @@ export function renderPanel(el: HTMLElement, app: App, state: PanelState, action
   } else if (state.error) {
     content = h('p', { class: 'certsign-empty ui-error' }, state.error);
   } else if (!state.reports.length) {
-    content = h('p', { class: 'certsign-empty' }, 'This document has no digital signatures. Sign it with a certificate to let others check that it was not changed after you signed.');
+    const hint = state.lost ? 'Sign it again when you have finished editing.' : 'Sign it with a certificate to let others check that it was not changed after you signed.';
+    content = h('p', { class: 'certsign-empty' }, `${overallSummary([], state.lost)} ${hint}`);
   } else {
     const n = state.reports.length;
     content = h(

@@ -21,7 +21,7 @@ import { fromBase64 } from './ids';
 import { ensureId, openIdManager, signOptionsDialog, type SignChoice } from './dialogs';
 import { overallSummary, renderPanel, type PanelState } from './panel';
 import { ENCRYPTED_MESSAGE, SignRefusedError, layoutAppearance, measureHelvetica, signPdfBytes, winAnsiSafe, type Box, type VisiblePlacement } from './sign';
-import { hasSignatures, validateSignatures } from './verify';
+import { findSignatures, hasSignatures, validateSignatures } from './verify';
 import './style.css';
 
 const PLACE_TOOL = 'certsign-place';
@@ -339,7 +339,7 @@ async function onDoc(app: App, saved?: Uint8Array) {
   if (!hasSignatures(bytes)) {
     // No signatures to check. Don't retain a second copy of a potentially large document.
     if (saved) S.savedRevision = new Uint8Array();
-    S.panel = { phase: 'done', reports: [] };
+    S.panel = { phase: 'done', reports: [], lost: !!saved && findSignatures(src.bytes).length > 0 };
     refreshPanel(app);
     return;
   }
@@ -379,6 +379,7 @@ async function validateCommand(app: App) {
   if (!needDoc(app) || !app.store.primarySourceId) return;
   const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
   const token = ++S.docToken;
+  const { lost } = S.panel;
   const prog = app.ui.progress('Validating signatures');
   S.panel = { phase: 'checking', reports: [] };
   refreshPanel(app);
@@ -395,12 +396,12 @@ async function validateCommand(app: App) {
     prog.close();
   }
   if (token !== S.docToken) return;
-  S.panel = { phase: 'done', reports };
+  S.panel = { phase: 'done', reports, lost };
   refreshPanel(app);
   app.shell?.showRight(PANEL_ID);
   const allValid = reports.length > 0 && reports.every((r) => r.status === 'valid');
   const asOpened = app.store.dirty && reports.length ? ' This check excludes unsaved changes.' : '';
-  app.ui.toast(`${overallSummary(reports)}${asOpened}`, { kind: !reports.length ? 'info' : allValid ? 'success' : 'warn', ms: 6000 });
+  app.ui.toast(`${overallSummary(reports, lost)}${asOpened}`, { kind: !reports.length ? 'info' : allValid ? 'success' : 'warn', ms: 6000 });
 }
 
 // ------------------------------------------------------------------ feature

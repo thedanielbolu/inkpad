@@ -154,6 +154,7 @@ describe('saving a signed PDF without a change', () => {
 describe('saving a signed PDF after a change', () => {
   const pages = () => app.store.pages.map((p) => p.id);
   const saved = () => PDFDocument.load(last(), { updateMetadata: false });
+  const lost = 'This document has no digital signatures that still count, because it was changed after it was signed.';
 
   it.each<[string, () => unknown, () => Promise<unknown>]>([
     ['an item was added', () => app.store.addObj(pages()[0], { type: 'box', x: 10, y: 10, w: 50, h: 50 }), async () => (await saved()).getPage(0).node.normalizedEntries().Contents!.size() > 1],
@@ -169,7 +170,10 @@ describe('saving a signed PDF after a change', () => {
     expect(building).toHaveBeenCalledOnce();
     expect(await written()).toBe(true);
     expect(await statuses()).not.toContain('valid');
-    await shows('This document has no digital signatures.');
+    await shows(lost);
+    await app.run('validate-signatures');
+    expect(panel.textContent).toContain(lost);
+    expect(toasts()).toContain(lost);
 
     app.store.undo();
     await app.save();
@@ -190,7 +194,7 @@ describe('saving a signed PDF after a change', () => {
     await app.save();
     expect((await saved()).getForm().getTextField('Name').getText()).toBe('Grace');
     expect(await statuses()).not.toContain('valid');
-    await shows('This document has no digital signatures.');
+    await shows(lost);
   }, 60000);
 
   it('adds a password', async () => {
