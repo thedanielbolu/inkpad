@@ -3,6 +3,8 @@
  * step is replaced, so each test looks at the bytes that would be on disk.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { P12Signer } from '@signpdf/signer-p12';
+import { SignPdf } from '@signpdf/signpdf';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
 import type { OpenedFile } from '../src/core/types';
@@ -13,7 +15,7 @@ import { findSignatures, validateSignatures } from '../src/features/certsign/ver
 import forms from '../src/features/forms';
 import { valueFields, type FieldMap } from '../src/features/forms/values';
 import protect from '../src/features/protect';
-import { configureQpdf, qpdfDecrypt } from '../src/features/protect/qpdf';
+import { ALL_PERMISSIONS, configureQpdf, qpdfDecrypt, qpdfEncrypt } from '../src/features/protect/qpdf';
 
 const PASSWORD = 'correct horse';
 // Built from strings: Vite rewrites `new URL(..., import.meta.url)` into a served asset path.
@@ -29,12 +31,31 @@ let disk: { bytes: Uint8Array; saveAs: boolean }[];
 /** Called whenever a file is built anew. */
 const building = vi.fn();
 
-async function contract() {
+async function contract(o = {}) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (let i = 1; i <= 2; i++) doc.addPage([612, 792]).drawText(`Page ${i} of a contract`, { x: 72, y: 700, size: 18, font });
   doc.getForm().createTextField('Name').addToPage(doc.getPage(0), { x: 72, y: 500, width: 200, height: 24 });
-  return doc.save();
+  return doc.save(o);
+}
+
+/** Sign the way other apps do: append the signature and leave the rest of the file, its encryption included, alone. */
+async function signAppended(bytes: Uint8Array) {
+  let file = Buffer.from(bytes).toString('latin1');
+  const [, trailer, prev] = /trailer\s*<<([^]*?)>>\s*startxref\s*(\d+)\s*%%EOF\s*$/.exec(file)!;
+  const num = (re: RegExp) => Number(re.exec(trailer)![1]);
+  const size = num(/\/Size (\d+)/), root = num(/\/Root (\d+) 0 R/);
+  const catalog = new RegExp(`\\n${root} 0 obj\\s*<<([^]*?)>>\\s*endobj`).exec(file)![1].replace(/\/AcroForm \d+ 0 R/, '');
+  let xref = 'xref\n';
+  const add = (n: number, dict: string) => {
+    xref += `${n} 1\n${String(file.length).padStart(10, '0')} 00000 n \n`;
+    file += `${n} 0 obj\n<< ${dict} >>\nendobj\n`;
+  };
+  add(size, `/Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 /********** /********** /**********] /Contents <${'0'.repeat(16384)}>`);
+  add(size + 1, `/FT /Sig /V ${size} 0 R`);
+  add(root, `${catalog} /AcroForm << /Fields [${size + 1} 0 R] /SigFlags 3 >>`);
+  file += `${xref}trailer\n<<${trailer.replace(/\/Size \d+/, `/Size ${size + 2}`)} /Prev ${prev} >>\nstartxref\n${file.length}\n%%EOF\n`;
+  return new Uint8Array(await new SignPdf().sign(Buffer.from(file, 'latin1'), new P12Signer(Buffer.from(fromBase64(id.p12)), { passphrase: PASSWORD })));
 }
 
 beforeAll(async () => {
@@ -130,11 +151,22 @@ describe('saving a signed PDF without a change', () => {
     await shows('The signature is valid.');
   }, 60000);
 
+  it('keeps the protection and the signatures of a protected document', async () => {
+    const limits = { user: '', owner: 'only the bank knows', bits: 256 as const, perms: { ...ALL_PERMISSIONS, modify: false } };
+    const statement = await signAppended(await qpdfEncrypt(await contract({ useObjectStreams: false }), limits));
+    await open(statement);
+    expect(app.store.source(app.store.primarySourceId!).encrypted).toBe(true);
+    await app.save();
+    expect(same(last(), statement)).toBe(true);
+    expect(await statuses()).toEqual(['valid']);
+  }, 60000);
+
   it('keeps the signed file when it could not be opened again after signing', async () => {
     await open(await contract());
     vi.spyOn(app, 'loadSource').mockResolvedValueOnce(null);
     await sign();
     await shows('The signature is valid.');
+    expect(toasts().filter((t) => t.startsWith('Signed and saved contract.pdf.'))).toHaveLength(1);
     await app.save();
     expect(disk.map((d) => d.saveAs)).toEqual([true, false]);
     expect(await statuses()).toEqual(['valid']);
@@ -215,11 +247,12 @@ describe('what InkPad says about signatures and saving', () => {
 
   it('explains it once when a signed file is opened, and in the panel', async () => {
     await open(signed);
+    await app.save(); // at once, while the signature is still being checked
     await shows('Saving an unchanged document keeps its signatures. Saving it after a change rewrites the file, and they no longer validate.');
     expect(toasts()).toContain(`This document has 1 digital signature. The signature is valid. ${caution}`);
     clearToasts();
     await app.save();
-    await shows('The signature is valid.');
+    expect(panel.textContent).toContain('The signature is valid.');
     expect(toasts()).toEqual(['Saved contract.pdf']);
   }, 60000);
 

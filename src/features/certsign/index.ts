@@ -51,7 +51,7 @@ const S = {
   /** First signing failure of the current save: the export engine retries a failed export with
    *  rasterised pages, and that retry must not produce a signed image-only copy. */
   failure: null as Error | null,
-  justSigned: null as { name: string; size: number } | null,
+  justSigned: null as { name: string; bytes: Uint8Array } | null,
   panel: { phase: 'idle', reports: [] } as PanelState,
   panelEl: null as HTMLElement | null,
   // An ordinary save leaves the source untouched. Revalidate the written revision instead.
@@ -79,7 +79,11 @@ function refreshPanel(app: App) {
 
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
 
-const signedMessage = (name: string) => `Signed and saved ${name}. Saving it again or as a copy keeps the signature. Any change invalidates it, so sign again after editing.`;
+/** The file as it was opened. The pages of a restored draft may come from an earlier one. */
+function openedFile(app: App) {
+  const id = app.store.recoveryBaseId ?? app.store.primarySourceId;
+  return app.store.isOpen && id ? app.store.source(id) : null;
+}
 
 // ------------------------------------------------------------------ preview (editor) rendering
 
@@ -306,14 +310,10 @@ async function runSigningSave(app: App) {
   S.original = signed;
   // Reopen the signed file: the editor then shows exactly what was saved, and later edits are
   // made on top of the signed version (and invalidate the signature when saved).
-  S.justSigned = { name: info.name, size: signed.bytes.length };
+  S.justSigned = { name: info.name, bytes: signed.bytes };
   await app.openFiles([{ name: info.name, bytes: signed.bytes, path: info.path, handle: app.store.fileHandle ?? undefined }], { replace: true });
-  if (S.justSigned) {
-    // Reopening did not happen (cancelled or failed): still show the user what was saved.
-    S.justSigned = null;
-    app.ui.toast(signedMessage(info.name), { kind: 'success', ms: 8000 });
-    void onDoc(app, signed.bytes);
-  }
+  // Reopening did not happen (cancelled or failed): still show the user what was saved.
+  if (S.justSigned) void onDoc(app, signed.bytes);
 }
 
 // ------------------------------------------------------------------ validation
@@ -331,11 +331,11 @@ async function onDoc(app: App, saved?: Uint8Array) {
   }
   S.panel = { phase: 'idle', reports: [] };
   refreshPanel(app);
-  if (!app.store.isOpen || !app.store.primarySourceId) return;
-  const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
-  const fresh = S.justSigned && S.justSigned.name === src.name && S.justSigned.size === src.bytes.length;
-  S.justSigned = null;
+  const src = openedFile(app);
+  if (!src) return;
   const bytes = saved ?? src.bytes;
+  const fresh = S.justSigned?.bytes === bytes ? S.justSigned : null;
+  S.justSigned = null;
   if (!hasSignatures(bytes)) {
     // No signatures to check. Don't retain a second copy of a potentially large document.
     if (saved) S.savedRevision = new Uint8Array();
@@ -364,11 +364,9 @@ async function onDoc(app: App, saved?: Uint8Array) {
   const show = { label: 'Show', run: () => app.shell?.showRight(PANEL_ID) };
   if (fresh) {
     app.shell?.showRight(PANEL_ID);
-    app.ui.toast(signedMessage(src.name), { kind: 'success', ms: 8000 });
+    app.ui.toast(`Signed and saved ${fresh.name}. Saving it again or as a copy keeps the signature. Any change invalidates it, so sign again after editing.`, { kind: 'success', ms: 8000 });
     return;
   }
-  // Saved as it was: the user heard about these signatures when the file was opened.
-  if (saved && saved === S.original?.bytes) return;
   const k = reports.length;
   const broken = reports.every((r) => r.status === 'changed' || r.status === 'invalid');
   const caution = ` If you change the document and save it, ${k === 1 ? 'the signature' : 'the signatures'} will no longer validate.`;
@@ -376,8 +374,9 @@ async function onDoc(app: App, saved?: Uint8Array) {
 }
 
 async function validateCommand(app: App) {
-  if (!needDoc(app) || !app.store.primarySourceId) return;
-  const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
+  if (!needDoc(app)) return;
+  const src = openedFile(app);
+  if (!src) return;
   const token = ++S.docToken;
   const { lost } = S.panel;
   const prog = app.ui.progress('Validating signatures');
@@ -505,7 +504,9 @@ const feature: Feature = {
 
     app.store.on('doc', () => void onDoc(app));
     app.on('saved', ({ bytes }) => {
-      if (!S.armed) void onDoc(app, bytes);
+      // Saved as it was: the panel shows these very bytes already, or is still checking them.
+      const shown = S.savedRevision ?? openedFile(app)?.bytes;
+      if (!S.armed && bytes !== shown) void onDoc(app, bytes);
     });
   },
 };
