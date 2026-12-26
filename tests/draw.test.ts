@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/core/app';
 import type { Source } from '../src/core/types';
 import draw from '../src/features/draw';
+import { simplify } from '../src/features/draw/geom';
 import { Viewer } from '../src/ui/viewer';
 
 vi.mock('../src/core/pdf', () => ({
@@ -75,6 +76,18 @@ describe('drawing when the browser packs many points into one move', () => {
       turned += Math.abs(way(i) - way(i - 1));
     }
     expect((turned * 180) / Math.PI).toBeLessThan(400);
+  });
+
+  it('keeps the thickness of a straight stroke, although the pen lands and lifts softly', () => {
+    const pressures = [0.05, 0.2, 0.45, 0.45, 0.45, 0.2, 0.05];
+    const line = simplify(pressures.map((p, i): number[] => [100 + i * 5, 100 + (i % 2) * 0.4, p]), 0.5);
+    expect(line.length).toBeLessThan(pressures.length + 1);
+    expect(Math.max(...line.map((p) => p[2]))).toBeCloseTo(0.45);
+    expect(line[Math.floor(line.length / 2)][2]).toBeGreaterThan(0.4);
+    // Straight, with no corner for the points in between.
+    for (const p of line) expect(Math.abs(p[1] - 100)).toBeLessThan(0.05);
+    // With an even pressure the two ends are enough.
+    expect(simplify(pressures.map((_, i): number[] => [100 + i * 5, 100 + (i % 2) * 0.4, 0.5]), 0.5)).toHaveLength(2);
   });
 
   it('erases what the finger passed over, not what lies on a straight line between its ends', () => {
