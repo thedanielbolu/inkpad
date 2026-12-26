@@ -171,6 +171,8 @@ const MIME_BY_EXT: Record<string, string> = {
 
 const extOf = (name: string) => (name.match(/\.[^.]+$/)?.[0] || '').toLowerCase();
 
+const mimeOf = (name: string) => MIME_BY_EXT[extOf(name)] || 'application/octet-stream';
+
 /** One zip with all the files. PDFs are compressed already, so they are stored as they are. */
 function zip(files: { name: string; bytes: Uint8Array }[]): Uint8Array {
   const byName = new Map<string, Uint8Array>();
@@ -254,7 +256,7 @@ class WebPlatform implements Platform {
 
   async saveFile(o: SaveRequest): Promise<SaveResult | null> {
     const w = window as any;
-    const mime = o.mime || MIME_BY_EXT[extOf(o.name)] || 'application/octet-stream';
+    const mime = o.mime || mimeOf(o.name);
     if (o.handle && !o.saveAs && o.handle.createWritable) {
       try {
         const perm = await o.handle.requestPermission?.({ mode: 'readwrite' });
@@ -281,8 +283,27 @@ class WebPlatform implements Platform {
         console.warn('showSaveFilePicker failed, downloading instead', err);
       }
     }
-    this.download(o.bytes, o.name, mime);
+    const shared = await this.share([{ name: o.name, bytes: o.bytes, mime }]);
+    if (shared === false) return null;
+    if (!shared) this.download(o.bytes, o.name, mime);
     return { name: o.name };
+  }
+
+  /**
+   * Opened from the Home Screen of an iPad or iPhone, a download fills the screen with a page of its own. The share
+   * window has "Save to Files" and leaves InkPad in view. Returns false when it was cancelled, and nothing when it
+   * can't be used: elsewhere, or when preparing the file took so long that the tap no longer counts.
+   */
+  private async share(files: { name: string; bytes: Uint8Array; mime?: string }[]): Promise<boolean | undefined> {
+    if ((navigator as any).standalone !== true) return;
+    const data = { files: files.map((f) => new File([f.bytes as BlobPart], f.name, { type: f.mime || mimeOf(f.name) })) };
+    if (!navigator.canShare?.(data)) return;
+    try {
+      await navigator.share(data);
+      return true;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return false;
+    }
   }
 
   private download(bytes: Uint8Array, name: string, mime: string) {
@@ -309,6 +330,8 @@ class WebPlatform implements Platform {
 
   async saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[], _title: string, zipName: string) {
     const w = window as any;
+    const shared = await this.share(files);
+    if (shared !== undefined) return shared ? files.length : 0;
     if (isIOS() && files.length > 1) {
       // Safari asks about each download, and a new question replaces the one before. Only the last file would arrive.
       this.download(zip(files), zipName, MIME_BY_EXT['.zip']);
@@ -329,7 +352,7 @@ class WebPlatform implements Platform {
       }
     }
     for (const f of files) {
-      this.download(f.bytes, f.name, f.mime || MIME_BY_EXT[extOf(f.name)] || 'application/octet-stream');
+      this.download(f.bytes, f.name, f.mime || mimeOf(f.name));
       await new Promise((r) => setTimeout(r, 250));
     }
     return files.length;

@@ -78,6 +78,42 @@ describe('saving in a browser', () => {
     expect([...files['report (pages 2) (2).pdf']]).toEqual([4]);
   });
 
+  describe('opened from the Home Screen of an iPad', () => {
+    let share: any;
+    const cancelled = () => Promise.reject(new DOMException('', 'AbortError'));
+    const tooLate = () => Promise.reject(new DOMException('', 'NotAllowedError'));
+    beforeEach(() => {
+      iPad();
+      Object.assign(navigator, { standalone: true, canShare: () => true, share: (share = vi.fn(async () => {})) });
+    });
+    afterEach(() => {
+      for (const k of ['standalone', 'canShare', 'share']) delete (navigator as any)[k];
+    });
+    const shared = () => share.mock.calls[0][0].files.map((f: File) => [f.name, f.type]);
+
+    it('uses the share window, since a download would fill the screen', async () => {
+      expect(await createPlatform().saveFile({ bytes: PDF, name: 'report.pdf' })).toEqual({ name: 'report.pdf' });
+      expect(shared()).toEqual([['report.pdf', 'application/pdf']]);
+      expect(await createPlatform().saveFiles(parts.slice(0, 2), 'Save split files', 'report (2 files).zip')).toBe(2);
+      expect(share.mock.calls[1][0].files).toHaveLength(2);
+      expect(saved).toEqual([]);
+    });
+
+    it('knows when nothing was saved', async () => {
+      share.mockImplementation(cancelled);
+      expect(await createPlatform().saveFile({ bytes: PDF, name: 'report.pdf' })).toBeNull();
+      expect(await createPlatform().saveFiles(parts, 'Save split files', 'report (3 files).zip')).toBe(0);
+      expect(saved).toEqual([]);
+    });
+
+    it('downloads after all when the tap was too long ago for the share window', async () => {
+      share.mockImplementation(tooLate);
+      expect(await createPlatform().saveFile({ bytes: PDF, name: 'report.pdf' })).toEqual({ name: 'report.pdf' });
+      expect(await createPlatform().saveFiles(parts, 'Save split files', 'report (3 files).zip')).toBe(3);
+      expect(saved.map((s) => s.name)).toEqual(['report.pdf', 'report (3 files).zip']);
+    });
+  });
+
   it('downloads them one by one elsewhere, and a single file is never zipped', async () => {
     expect(await createPlatform().saveFiles(parts, 'Save split files', 'report (3 files).zip')).toBe(3);
     expect(saved.map((s) => s.name)).toEqual(parts.map((p) => p.name));
