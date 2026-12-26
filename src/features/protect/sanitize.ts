@@ -12,6 +12,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef, PDFStream } from 'pdf-lib';
 import type { App } from '../../core/app';
 import type { ExportOptions } from '../../core/export';
+import { getPdfPage } from '../../core/pdf';
 import { h } from '../../core/ui';
 import { pageHasApplied } from './redact';
 
@@ -27,7 +28,7 @@ export const SANITIZE_LABELS: Record<keyof SanitizeOptions, { label: string; hel
   metadata: { label: 'Metadata', help: 'Title, author, subject, keywords, creator, dates and XMP metadata.' },
   attachments: { label: 'Attached files', help: 'Files embedded in the PDF.' },
   scripts: { label: 'JavaScript and actions', help: 'Scripts, actions that run on open or on events, and form submission.' },
-  comments: { label: 'Comments and markups', help: 'Notes, highlights, drawings and other annotations (links and form fields stay).' },
+  comments: { label: 'Comments and markups', help: 'Notes, highlights, drawings, stamps and other annotations (links and form fields stay).' },
   bookmarks: { label: 'Bookmarks', help: 'The document outline.' },
 };
 
@@ -371,6 +372,11 @@ async function scan(app: App): Promise<Partial<Found>> {
   found.scripts = (js ? (js instanceof Map ? js.size : Object.keys(js).length) : 0) + (open ? 1 : 0);
   const count = (items: any[] | null | undefined): number => (items || []).reduce((n, it) => n + 1 + count(it.items), 0);
   found.bookmarks = count(outline as any[]);
+  // Comments that are already in the files, hidden ones too. Their windows and replies don't count on their own.
+  const pages = await Promise.all(app.store.pages.map((p) => settle(getPdfPage(app.store.source(p.src), p.index).then((pg) => pg.getAnnotations({ intent: 'any' })))));
+  const inFiles = pages.flatMap((a) => a ?? []).filter((a) => a.subtype !== 'Popup' && !a.inReplyTo);
+  found.comments += inFiles.filter((a) => isComment(a.subtype)).length;
+  found.attachments += inFiles.filter((a) => isAttachment(a.subtype)).length;
   return found;
 }
 
@@ -388,7 +394,7 @@ export async function openSanitize(app: App) {
     return h('label', { class: 'protect-check' }, c, h('span', null, h('strong', null, SANITIZE_LABELS[k].label), h('span', { class: 'protect-found' }, note), h('small', { class: 'ui-help' }, SANITIZE_LABELS[k].help)));
   });
   const body = h('div', { class: 'ui-form protect-sanitize' },
-    h('p', { class: 'ui-intro' }, 'Remove information that is not visible on the pages. Comments are removed now; everything else is stripped each time you save.'),
+    h('p', { class: 'ui-intro' }, 'Remove information that is not visible on the pages. Comments added since you opened the file are removed now; everything else is stripped each time you save.'),
     rows,
   );
   const d = app.ui.dialog({

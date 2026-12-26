@@ -51,6 +51,7 @@ async function contract(list: ReturnType<typeof comment>[], tagged = false) {
   for (const { Subtype, extra, draw } of list) {
     const dict: Dict = { Subtype, Contents: PDFString.of(SAID), T: PDFString.of('Grace'), C: [1, 1, 0], ...extra };
     if (draw) dict.AP = { N: ctx.register(ctx.stream(draw, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 20], Resources: { Font: { F0: font.ref } } })) };
+    if (extra.IRT) dict.IRT = notes[0]; // a reply to the first one
     if (Subtype === 'FileAttachment') dict.FS = { Type: 'Filespec', F: PDFString.of('costs.txt'), EF: { F: ctx.register(ctx.stream(FILE, { Type: 'EmbeddedFile' })) } };
     const ref = add(dict);
     (ctx.lookup(ref) as PDFDict).set(N('Popup'), add({ Subtype: 'Popup', Parent: ref, Contents: PDFString.of(SAID) }));
@@ -155,7 +156,7 @@ afterEach(() => {
 
 const open = (bytes: Uint8Array) => app.openFiles([{ name: 'contract.pdf', bytes, handle: { createWritable() {} } }]);
 
-/** Run the command. All boxes stay ticked, unless `only` names the ones to keep. */
+/** Run the command. All boxes stay ticked, unless `only` names the ones to keep. Returns what each box said. */
 async function removeHidden(only?: string[]) {
   const done = app.run('sanitize');
   const dialog = await vi.waitFor(() => {
@@ -163,9 +164,11 @@ async function removeHidden(only?: string[]) {
     expect(el).toBeTruthy();
     return el!;
   });
-  if (only) for (const row of dialog.querySelectorAll('label')) row.querySelector('input')!.checked = only.includes(row.querySelector('strong')!.textContent!);
+  const boxes = [...dialog.querySelectorAll('label')].map((row) => ({ box: row.querySelector('input')!, name: row.querySelector('strong')!.textContent!, note: row.querySelector('.protect-found')!.textContent! }));
+  if (only) for (const { box, name } of boxes) box.checked = only.includes(name);
   [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Remove')!.click();
   await done;
+  return Object.fromEntries(boxes.map(({ name, note }) => [name, note.replace(' · ', '')]));
 }
 
 /** A comment made in InkPad, with a reply. */
@@ -202,6 +205,18 @@ describe('removing hidden information from a PDF with comments from another app'
     const { pages, inside } = await save();
     expect(pages).toEqual([FIRST, plain(2), plain(3)]);
     for (const s of [SAID, 'Grace', FILE, '/Popup']) expect(inside).not.toContain(s);
+  });
+
+  it('says how many there are, in all files and also hidden ones, and what else is attached', async () => {
+    await open(await contract([highlight, comment('Text', { IRT: true }), comment('Stamp', { F: 32 }), attached]));
+    await app.appendFile({ name: 'annex.pdf', bytes: await contract([highlight]) });
+    addNote();
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': '5 found', 'Attached files': '1 found' });
+  });
+
+  it('says so when there are none', async () => {
+    await open(await contract([]));
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': 'none found', 'Attached files': 'none found' });
   });
 
   it('keeps comments when only attached files are removed', async () => {
