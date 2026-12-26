@@ -5,6 +5,7 @@
  * browsers because it only uses the standard print pipeline.
  */
 import type { App } from '../../core/app';
+import { isIOS } from '../../core/util';
 import { printCss } from './printcss';
 import { canvasToBlob, checkbox, hasBurnIn, optionsDialog, pageChooser, preparePages, requireDoc, yieldUI } from './shared';
 
@@ -94,7 +95,8 @@ async function runPrint(app: App, indices: number[], withEdits: boolean) {
   await printImages(app, items, revoke);
 }
 
-async function printImages(app: App, items: { url: string; w: number; h: number }[], revoke: () => void) {
+/** Print one image per sheet. Exported for tests. */
+export async function printImages(app: App, items: { url: string; w: number; h: number }[], revoke: () => void) {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.setAttribute('tabindex', '-1');
@@ -148,7 +150,9 @@ async function printImages(app: App, items: { url: string; w: number; h: number 
     } finally {
       prog.close();
     }
-    win.addEventListener('afterprint', () => setTimeout(cleanup, 1000), { once: true });
+    // On an iPad this comes as soon as the print window opens, which then draws the pages again whenever an option
+    // changes. Keep them there.
+    if (!isIOS()) win.addEventListener('afterprint', () => setTimeout(cleanup, 1000), { once: true });
     // Safety net when afterprint never fires; the next print also cleans up.
     fallback = setTimeout(cleanup, 10 * 60 * 1000);
     iframe.focus();

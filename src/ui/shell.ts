@@ -8,7 +8,7 @@ import { NATIVE_MENU_IDS } from '../core/menu-ids';
 import type { Command, MenuItem, PropSpec, Tool } from '../core/registry';
 import type { Obj, Page } from '../core/types';
 import { SWATCHES, contextMenu, dialog, dropdown, h, isTyping, matchShortcut, prettyShortcut, svgEl, toast, touchText } from '../core/ui';
-import { fmtBytes } from '../core/util';
+import { fmtBytes, isIOS } from '../core/util';
 import { SelectionBar, touchActive } from './touch';
 import { Viewer } from './viewer';
 
@@ -602,6 +602,7 @@ export class Shell {
     const app = this.app;
     const open = h('button', { class: 'ui-btn ui-btn-primary home-open', onclick: () => app.run('open') }, svgEl(FolderOpen), 'Open a PDF…');
     const recent = h('ul', { class: 'home-recent' });
+    const ios = isIOS();
     // Pin links to the published disk images, even when the web app is ahead of the Mac release.
     const macVersion = '0.4.0';
     const releases = 'https://github.com/thedanielbolu/inkpad/releases';
@@ -617,9 +618,9 @@ export class Shell {
         h('h1', null, 'InkPad'),
         h('p', null, 'Read, annotate, fill and sign PDFs in your browser. Your documents stay on your device.'),
         open,
-        h('p', { class: 'home-drop' }, 'or drop files anywhere in this window'),
+        ios ? null : h('p', { class: 'home-drop' }, 'or drop files anywhere in this window'),
         recent,
-        h('section', { class: 'home-mac', 'aria-label': 'Mac downloads' },
+        ios ? null : h('section', { class: 'home-mac', 'aria-label': 'Mac downloads' },
           h('div', { class: 'home-mac-heading' },
             h('h2', null, 'Download for Mac'),
             h('a', { href: `${releases}/tag/${tag}`, target: '_blank', rel: 'noopener noreferrer' }, `${macVersion} on GitHub`, svgEl(ArrowUpRight)),
@@ -665,7 +666,7 @@ export class Shell {
         ),
         h('section', { class: 'm-section' }, h('div', { class: 'm-card' }, actions)),
         recentSection,
-        h('p', { class: 'm-detail m-home-drop' }, 'Or drop PDFs anywhere in this window.'),
+        isIOS() ? null : h('p', { class: 'm-detail m-home-drop' }, 'Or drop PDFs anywhere in this window.'),
       ),
     );
     void app.platform.getRecent().then((list) => {
