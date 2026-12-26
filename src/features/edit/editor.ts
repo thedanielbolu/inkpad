@@ -201,7 +201,7 @@ export function startEditing(app: App, id: string, opts: { isNew?: boolean; befo
     if (document.activeElement === family) focusBox(box, s.range || 'end');
   };
   const btn = (label: string, icon: string | null, text: string | null, run: () => void) => {
-    const b = h('button', { class: 'edit-bar-btn', type: 'button', title: label, 'aria-label': label, onpointerdown: keepFocus, onclick: run });
+    const b = h('button', { class: 'edit-bar-btn', type: 'button', title: label, 'aria-label': label, onpointerdown: keepFocus, onmousedown: keepFocus, onclick: run });
     if (icon) b.append(svgEl(icon));
     else b.append(h('span', { class: 'edit-bar-glyph' }, text || ''));
     return b;

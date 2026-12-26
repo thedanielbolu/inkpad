@@ -13,7 +13,7 @@ import { Download, FormInput, Highlighter, ListRestart, Upload } from 'lucide-st
 import type { App } from '../../core/app';
 import type { ExportHookEntry, Feature } from '../../core/registry';
 import { clearForm, exportData, importData } from './data';
-import { isTyping } from '../../core/ui';
+import { isTyping, touchText } from '../../core/ui';
 import { allFields, editFieldDialog, fieldTools, formFieldType, toolId } from './fieldtype';
 import { FormsController, HIGHLIGHT_TOOL } from './layer';
 import { isFormField, normalizeFields } from './model';
@@ -30,7 +30,7 @@ function prepareForm(app: App) {
   }
   app.setMode('edit');
   app.setTool(toolId('text'));
-  app.ui.toast('Prepare Form: choose a field type in the toolbar, then click or drag on a page. Fields become fillable when you save.', { kind: 'info', ms: 7000 });
+  app.ui.toast(touchText('Prepare Form: choose a field type in the toolbar, then click or drag on a page. Fields become fillable when you save.'), { kind: 'info', ms: 7000 });
 }
 
 /** The forms export hook: writes changed field values (pdf.js), flattens or guards appearances. */

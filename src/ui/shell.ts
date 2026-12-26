@@ -7,8 +7,9 @@ import type { App } from '../core/app';
 import { NATIVE_MENU_IDS } from '../core/menu-ids';
 import type { Command, MenuItem, PropSpec, Tool } from '../core/registry';
 import type { Obj, Page } from '../core/types';
-import { SWATCHES, contextMenu, dialog, dropdown, h, isTyping, matchShortcut, prettyShortcut, svgEl, toast } from '../core/ui';
-import { fmtBytes } from '../core/util';
+import { SWATCHES, contextMenu, dialog, dropdown, h, isTyping, matchShortcut, prettyShortcut, svgEl, toast, touchText } from '../core/ui';
+import { fmtBytes, isIOS } from '../core/util';
+import { SelectionBar, touchActive } from './touch';
 import { Viewer } from './viewer';
 
 const MENU_ORDER: { id: Command['menu']; label: string }[] = [
@@ -60,6 +61,8 @@ export class Shell {
 
   constructor(private app: App) {
     const desktop = app.platform.kind === 'desktop';
+    // An iPad or iPhone has a real save window. Other browsers only download.
+    const saves = desktop || isIOS();
     // The Mac app uses the Mercury design; `?ui=mercury` previews it in a browser.
     this.mercury = desktop || new URLSearchParams(location.search).get('ui') === 'mercury';
     if (this.mercury) document.documentElement.dataset.ui = 'mercury';
@@ -81,7 +84,7 @@ export class Shell {
         ),
         h('button', { class: 'tb-btn icon', title: 'Sidebar', 'aria-label': 'Toggle sidebar', html: PanelLeft, onclick: () => this.toggleLeft() }),
         h('button', { class: 'tb-btn icon', title: 'Properties', 'aria-label': 'Toggle properties', html: PanelRight, onclick: () => this.toggleRight() }),
-        h('button', { class: 'tb-btn primary', title: `Save (${prettyShortcut('Mod+S')})`, 'aria-label': desktop ? 'Save' : 'Download PDF', onclick: () => app.run('save') }, svgEl(Save), h('span', null, desktop ? 'Save' : 'Download')),
+        h('button', { class: 'tb-btn primary', title: `Save (${prettyShortcut('Mod+S')})`, 'aria-label': saves ? 'Save' : 'Download PDF', onclick: () => app.run('save') }, svgEl(Save), h('span', null, saves ? 'Save' : 'Download')),
       ),
     );
     this.strip = h('div', { class: 'strip', role: 'toolbar', 'aria-label': 'Tools' });
@@ -109,7 +112,9 @@ export class Shell {
       const zoomOut = h('button', { class: 'tb-btn icon', 'aria-label': 'Zoom out', title: 'Zoom out', onclick: () => app.run('zoom-out'), html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>' });
       const zoomIn = h('button', { class: 'tb-btn icon', 'aria-label': 'Zoom in', title: 'Zoom in', onclick: () => app.run('zoom-in'), html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>' });
       this.toolbar = h('header', { class: 'tb' },
-        h('div', { class: 'tb-left' }, h('button', { class: 'm-gbtn m-glass', title: 'Sidebar', 'aria-label': 'Show or hide the sidebar', html: PanelLeft, onclick: () => this.toggleLeft() })),
+        h('div', { class: 'tb-left' },
+          desktop ? null : h('button', { class: 'm-gbtn m-glass', title: 'Menu', 'aria-label': 'Menu', html: Menu, onclick: (e: Event) => this.webMenu(e.currentTarget as HTMLElement) }),
+          h('button', { class: 'm-gbtn m-glass', title: 'Sidebar', 'aria-label': 'Show or hide the sidebar', html: PanelLeft, onclick: () => this.toggleLeft() })),
         this.docTitle,
         h('div', { class: 'tb-right' },
           h('div', { class: 'm-gpair m-glass' }, this.undoBtn, this.redoBtn),
@@ -139,7 +144,8 @@ export class Shell {
     }
     this.right.hidden = app.settings.get('ui.rightHidden', false);
     if (window.matchMedia) {
-      const narrow = window.matchMedia(this.mercury ? '(max-width: 1024px)' : '(max-width: 900px)');
+      // A tablet starts with the inspector closed: the selection bar opens it when it is needed.
+      const narrow = window.matchMedia(`${this.mercury ? '(max-width: 1024px)' : '(max-width: 900px)'}, (max-width: 1400px) and (pointer: coarse)`);
       const resize = () => { this.right.hidden = narrow.matches || app.settings.get('ui.rightHidden', false); };
       narrow.addEventListener('change', resize);
       resize();
@@ -153,6 +159,7 @@ export class Shell {
     const pagesHost = h('div', { class: 'view-host', dataset: { view: 'pages' } }, app.viewer.el);
     this.viewHosts.set('pages', pagesHost);
     this.stage.prepend(pagesHost);
+    new SelectionBar(app, this.stage);
     for (const v of app.registry.views) {
       const host = h('div', { class: 'view-host', dataset: { view: v.id }, hidden: true });
       this.viewHosts.set(v.id, host);
@@ -172,8 +179,9 @@ export class Shell {
     this.renderHome();
     this.updateDocState();
     this.bindEvents();
-    // On phones the panels overlay the document. Start with the page visible.
-    if (!this.mercury && window.innerWidth <= 700) return;
+    // On phones the panels overlay the document, and on an upright tablet they take a third of it. Start with
+    // the page visible.
+    if (window.innerWidth <= (touchActive() ? 900 : this.mercury ? 0 : 700)) return;
     const firstLeft = app.settings.get<string | null>('ui.leftPanel', app.registry.panels.find((p) => p.side === 'left')?.id ?? null);
     if (firstLeft && app.registry.panels.some((p) => p.id === firstLeft)) this.showLeft(firstLeft);
   }
@@ -596,6 +604,7 @@ export class Shell {
     const app = this.app;
     const open = h('button', { class: 'ui-btn ui-btn-primary home-open', onclick: () => app.run('open') }, svgEl(FolderOpen), 'Open a PDF…');
     const recent = h('ul', { class: 'home-recent' });
+    const ios = isIOS();
     // Pin links to the published disk images, even when the web app is ahead of the Mac release.
     const macVersion = '0.4.0';
     const releases = 'https://github.com/thedanielbolu/inkpad/releases';
@@ -611,9 +620,9 @@ export class Shell {
         h('h1', null, 'InkPad'),
         h('p', null, 'Read, annotate, fill and sign PDFs in your browser. Your documents stay on your device.'),
         open,
-        h('p', { class: 'home-drop' }, 'or drop files anywhere in this window'),
+        ios ? null : h('p', { class: 'home-drop' }, 'or drop files anywhere in this window'),
         recent,
-        h('section', { class: 'home-mac', 'aria-label': 'Mac downloads' },
+        ios ? null : h('section', { class: 'home-mac', 'aria-label': 'Mac downloads' },
           h('div', { class: 'home-mac-heading' },
             h('h2', null, 'Download for Mac'),
             h('a', { href: `${releases}/tag/${tag}`, target: '_blank', rel: 'noopener noreferrer' }, `${macVersion} on GitHub`, svgEl(ArrowUpRight)),
@@ -659,7 +668,7 @@ export class Shell {
         ),
         h('section', { class: 'm-section' }, h('div', { class: 'm-card' }, actions)),
         recentSection,
-        h('p', { class: 'm-detail m-home-drop' }, 'Or drop PDFs anywhere in this window.'),
+        isIOS() ? null : h('p', { class: 'm-detail m-home-drop' }, 'Or drop PDFs anywhere in this window.'),
       ),
     );
     void app.platform.getRecent().then((list) => {
@@ -721,9 +730,10 @@ export class Shell {
     app.on('tool', () => {
       this.renderStrip();
       this.renderProps();
-      this.hintEl.textContent = app.tool()?.hint || '';
+      const hint = (touchActive() && app.tool()?.touchHint) || touchText(app.tool()?.hint || '');
+      this.hintEl.textContent = hint;
       const t = app.tool();
-      if (this.mercury && t && t.id !== 'select' && t.id !== 'hand') this.showMessage(t.hint || '');
+      if (this.mercury && t) t.id === 'select' || t.id === 'hand' ? this.showMessage('') : this.showMessage(hint + (touchActive() && t.pointerDown ? ' Scroll with two fingers.' : ''));
     });
     app.on('view', () => this.updateViews());
     if (this.modeBar) new ResizeObserver(() => this.placeBubble()).observe(this.modeBar);

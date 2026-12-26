@@ -9,6 +9,9 @@ export function uid(prefix = ''): string {
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
+/** True on an iPad or iPhone. An iPad says it is a Mac, but no Mac has a touch screen. */
+export const isIOS = () => /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 export function debounce<A extends any[]>(fn: (...a: A) => void, ms: number) {
   let t: ReturnType<typeof setTimeout> | undefined;
   const f = (...a: A) => {

@@ -11,13 +11,16 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-21 by Astra.
+Last updated 2026-12-26 by Claude.
 
-- [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) is ready for review and unmerged.
-  `feature/round-three` is at v0.4.0. Typecheck, all 376 tests and the build pass.
-  `main` stays at v0.3.0.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and this branch's README.
+- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
+  at the owner's request.
+- `feature/ipad-touch` adds touch and stylus support for iPad, for both looks. It is the first step towards an
+  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open and ready to merge when the owner
+  decides. It was tried in Safari on Apple's iPad simulator, and everything found there is fixed and checked again.
+  Typecheck, all 491 tests and the build pass.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was deployed
+  before the touch work, so it doesn't have it yet. Both Mac downloads are linked from the start screen and the README.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -32,16 +35,28 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. Review PR #4. Leave the merge decision to the owner.
-2. Set up a Developer ID Application certificate with its private key and a `notarytool`
+1. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) waits for the owner's decision. After a merge, ask the
+   owner before running `pages.yml` from `main` to put touch support on the public site.
+2. Try it on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
+   that takes nothing but its address.
+3. Keep the signature when a signed PDF is saved again without a change. See Known problems. This affects the Mac app
+   and 0.4.0 as well.
+4. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+   needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
+   and printing need native code, behind `src/core/platform.ts`.
+5. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+6. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
+7. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
 
 ## Not tested
 
+- Touch on a real iPad or iPhone, including Apple Pencil, resting a palm and Scribble. OCR in WebKit.
+- The iPad fixes on a real device. They were checked in the simulator (iPad Air 11-inch, iOS 27.3), which has no
+  Apple Pencil, printer or AirDrop. How a Pencil's pressure looks was only calculated.
+- A fast mouse on Windows. The jagged pen lines and their fix are calculated from how Windows reports positions.
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
@@ -59,7 +74,13 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
-  breaks any signature already in it.
+  breaks any signature already in it. That includes saving a signed PDF again without a change, which replaces the
+  signed file with one whose signature no longer counts. Idea from a review: hand out the signed bytes again until the
+  store's `history` event or `externalChange` fires.
+- **An iPad page without https**, such as a dev server over Wi-Fi, has no share window. Saving falls back to a download
+  there, and InkPad never counts it as saved.
+- **Copy in the iPad's share window** counts as saved too, and Print probably does, because Safari doesn't say what
+  was chosen. The iPad app can do better.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
@@ -69,16 +90,84 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 - The name is InkPad by Nidelabs, app id `com.nidelabs.inkpad`. A web search found no registered "InkPad"
   trademark, but other apps use the name. A proper trademark search is still needed before selling it.
+- The iPad app will wrap this web build. It won't be a separate Swift app. iPad comes first, then iPhone.
+- `src/ui/touch.ts` decides what a finger means before the viewer sees it. The mouse path stays as it was.
+- On an iPad or iPhone, files are saved through the share window. Safari never says whether a download was accepted, so
+  a download there must not count as saved. The odd things Safari does are explained where the code deals with them:
+  `platform.ts` (downloads, fonts), `touch.ts` (keyboard) and `print.ts`.
 - Mercury applies to the Mac app only. The web build keeps its own look for now. Open `/?ui=mercury` on
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - Files stay on the user's device. The one network request is the OCR language download.
 - GitHub Pages is public at the owner’s request. Deploy manually with `pages.yml`. Only
-  `main` may deploy by default. It is behind the live site until PR #4 merges.
+  `main` may deploy by default.
 
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-26 · Claude · `feature/ipad-touch` · iPad problems fixed and checked in the simulator
+
+- Fixed everything the entry below found, and what turned up on the way: after a download Safari loaded no more fonts,
+  so PDFs opened later stayed blank and printing hung. Print options cleared the pages. A tap beside a dialog pressed
+  what was underneath. Text typed past the edge of a page moved its contents, in 0.4.0 and on the Mac as well.
+- Saving on an iPad now uses the share window (Save to Files), which can also replace the file that was opened. A
+  download that was turned down still counted as saved.
+- Two rounds of independent review found eight more problems, all confirmed by running code and fixed.
+- Checked in Safari in the simulator, by touch: saving, splitting, printing, the keyboard with the iPad upright and
+  turned, switching apps and tabs, the pen, signing by hand and with a certificate, Organize, Compare, dark mode, the
+  Mercury look, and InkPad opened from the Home Screen. What the review fixes touched was checked there again.
+- Also ran on the final code: typecheck, all 491 tests, the build, the touch checks in Chromium at six sizes, the
+  mouse checks in both looks, pictures compared with 0.4.0, the WebKit checks (in the simulator, since WebKit draws
+  nothing while the Mac is locked), the Mac app from source, and 27,000 random steps.
+- Left: see Next up and Not tested.
+
+### 2026-12-25 · Claude · `feature/ipad-touch` · Tested in the iPad simulator, fixes still to do
+
+- Ran the build of this branch in Safari on the iPad simulator, in portrait and the web look. No code changed, so I
+  didn't run typecheck, the tests or the build again.
+- Worked: opening from Files, scrolling, pinching, highlighting, touch and hold on text and on items, typing in a form
+  field, Add text with Bold, drawing, placing, moving and resizing a signature, moving pages in Organize, and
+  two-finger scrolling with the pen.
+- Didn't work: saving, pen curves and the keyboard in some cases. Details and what I tried are in Known problems.
+- Left: the fixes, their tests, and the simulator checks listed under Not tested. Stopped at a usage limit.
+
+### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support ready for review
+
+- Opened [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). This entry replaces what the one below says is left.
+- The touch half of the second review had finished after all. Fixed its six problems: two-finger scrolling and zooming
+  in Compare, selected highlights that blocked scrolling, short texts under a handle, and pages in Organize
+  that stayed selected although nobody chose them.
+- A third review covered only what was written after that. Fixed the five problems it confirmed, among them Fit Page
+  flickering between two zooms where scroll bars take up room, which was never released. Two more were
+  ruled out by measuring in both browser engines. The six flagged random cases were wrong expectations in the test.
+- In the web look, Compare hides the list of all tools on touch screens, where it left too little room. That list
+  now shows names in narrow windows and scrolls.
+- On `6dac5d5`: typecheck, 457/457 tests and the build. 45 checks with real touch and stylus events in Chromium at
+  1180×820, 744×1133 and 375×820 in the Mac look, and 820×1180, 590×820 and 375×820 in the web look. 19 mouse
+  checks in both looks, screenshots against 0.4.0, Safari's engine on a Mac, and the Mac app from source: turning
+  pages at 46 scroll positions, saving and reopening. The page tracking had 51,000 random steps on `55d221f`,
+  and that code hasn't changed since.
+- Left: the owner's decision on PR #5, and everything under "Not tested". No merge and no deployment.
+
+### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support for iPad, paused
+
+- Merged PR #4 at the owner's request. Paused this branch at `e8b355f` so the owner can make room for Xcode.
+- One finger scrolls or uses the tool, two fingers scroll and zoom, and a stylus draws. Touch and hold opens
+  menus, and a bar beside the selection has the common actions. Layouts go down to phone width. The touch
+  model is in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Fixed on every platform: after pages were moved, 0.4.0 showed the wrong page number and lost the reader's place.
+- A review of the first version found 13 problems, all fixed. A second one, of `b40f375`, was stopped. Its half on
+  page position reported four problems, fixed but not checked by anyone else. Its half on touch is missing.
+- On `e8b355f`: `npm run typecheck`, `npm test` (434/434) and `vite build`. Also 68,000 random steps through the
+  page tracking. No wrong page was turned and no current page was out of sight. Six flagged cases are still to be
+  looked at: five where the view left the top after a resize, one with no current page after several undos.
+- On earlier commits of this branch, `b40f375` to `73cb5cf`: 42 checks with real touch and stylus events in
+  Chromium at six sizes, 19 with a mouse, screenshots against 0.4.0, Safari's engine on a Mac, and the Mac app
+  run from source. Failures were fixed, or were the test's own, and passed when run again. The scripts are not
+  in this repository.
+- Left: the six flagged cases, a review of the touch code, all of those checks again on the final code, and the
+  pull request.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads
 

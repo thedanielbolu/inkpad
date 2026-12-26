@@ -132,11 +132,16 @@ export function unionExtent(a: Extent | null, b: Extent | null): Extent | null {
   return { x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2) };
 }
 
+/** How far the pressure (0 to 1) may be off before it shows in the thickness of a line. */
+const PRESSURE_TOL = 0.08;
+
 /**
  * Ramer-Douglas-Peucker simplification (iterative). Points flagged in `keep` are always kept,
- * and simplification never crosses them (used for straight segments drawn with Shift).
+ * and simplification never crosses them (used for straight segments drawn with Shift). A straight stretch
+ * also keeps the points where the pressure changes, or a pen stroke would be as thin as at its ends.
  */
-export function simplify(pts: P[], tol: number, keep?: boolean[]): P[] {
+export function simplify(all: P[], tol: number, keep?: boolean[]): P[] {
+  const pts = all.slice();
   const n = pts.length;
   if (n <= 2 || tol <= 0) return pts.map((p) => p.slice());
   const mark = new Uint8Array(n);
@@ -145,6 +150,7 @@ export function simplify(pts: P[], tol: number, keep?: boolean[]): P[] {
   const anchors: number[] = [];
   for (let i = 0; i < n; i++) if (mark[i]) anchors.push(i);
   const stack: [number, number][] = [];
+  let moved: P = [];
   for (let i = 0; i < anchors.length - 1; i++) stack.push([anchors[i], anchors[i + 1]]);
   while (stack.length) {
     const [a, b] = stack.pop()!;
@@ -158,7 +164,23 @@ export function simplify(pts: P[], tol: number, keep?: boolean[]): P[] {
         best = i;
       }
     }
-    if (bestD > tol && best > 0) {
+    if (bestD <= tol) {
+      // Straight enough. Find where the pressure is furthest from an even change between the two ends.
+      const dx = B[0] - A[0], dy = B[1] - A[1], len2 = dx * dx + dy * dy;
+      best = -1;
+      bestD = PRESSURE_TOL;
+      for (let i = a + 1; i < b; i++) {
+        const [x, y, p = 0.5] = pts[i];
+        const t = len2 ? Math.max(0, Math.min(1, ((x - A[0]) * dx + (y - A[1]) * dy) / len2)) : (i - a) / (b - a);
+        const d = Math.abs(p - ((A[2] ?? 0.5) * (1 - t) + (B[2] ?? 0.5) * t));
+        if (d <= bestD) continue;
+        bestD = d;
+        best = i;
+        moved = [A[0] + dx * t, A[1] + dy * t, p]; // on the line, so that it adds no corner
+      }
+      if (best > 0) pts[best] = moved;
+    }
+    if (best > 0) {
       mark[best] = 1;
       stack.push([a, best], [best, b]);
     }

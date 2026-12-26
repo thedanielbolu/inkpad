@@ -13,7 +13,7 @@ import type { App } from '../../core/app';
 import { FONT_CSS } from '../../core/export';
 import { getPdfPage } from '../../core/pdf';
 import type { Feature, Tool, ToolEvent } from '../../core/registry';
-import { h } from '../../core/ui';
+import { h, touchText } from '../../core/ui';
 import { fromBase64 } from './ids';
 import { ensureId, openIdManager, signOptionsDialog, type SignChoice } from './dialogs';
 import { overallSummary, renderPanel, type PanelState } from './panel';
@@ -209,7 +209,7 @@ async function signCommand(app: App) {
   if (app.activeMode === 'tools' || app.activeView !== 'pages') app.setMode('fill');
   S.placing = true;
   app.setTool(PLACE_TOOL);
-  app.ui.toast('Drag a box where the signature should appear, or click to place it. Press Esc to cancel.', { ms: 6000 });
+  app.ui.toast(touchText('Drag a box where the signature should appear, or click to place it. Press Esc to cancel.'), { ms: 6000 });
 }
 
 async function placementFor(app: App, place: NonNullable<Pending['place']>): Promise<VisiblePlacement | undefined> {
@@ -277,7 +277,8 @@ async function runSigningSave(app: App) {
   }
   const info = saved as { name: string; path?: string } | null;
   if (!ok || !signed || !info) {
-    if (!ok) app.ui.toast('The document was not signed.');
+    // Once it was signed, only saving failed. On an iPad without a share window the signed copy may be downloaded.
+    if (!ok) app.ui.toast(signed ? 'The document open here is not signed.' : 'The document was not signed.');
     return;
   }
   // Reopen the signed file: the editor then shows exactly what was saved, and later edits are

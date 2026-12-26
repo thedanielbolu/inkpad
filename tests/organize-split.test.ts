@@ -8,6 +8,7 @@ import {
   parsePageList,
   parseSplitRanges,
   partFileName,
+  partsZipName,
   partsEveryN,
   partsIntoCount,
   rangeBetween,
@@ -78,6 +79,7 @@ describe('organize: split ranges', () => {
     expect(partFileName('a/b:c', [4], 1, 2)).toBe('a_b_c (pages 5).pdf');
     const many = Array.from({ length: 40 }, (_, i) => i * 2);
     expect(partFileName('x', many, 4, 12)).toBe('x (part 05).pdf');
+    expect(partsZipName('a/b:c', 3)).toBe('a_b_c (3 files).zip');
   });
 });
 
