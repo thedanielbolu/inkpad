@@ -277,7 +277,8 @@ async function runSigningSave(app: App) {
   }
   const info = saved as { name: string; path?: string } | null;
   if (!ok || !signed || !info) {
-    if (!ok) app.ui.toast('The document was not signed.');
+    // Once it was signed, only saving failed. On an iPad without a share window the signed copy may be downloaded.
+    if (!ok) app.ui.toast(signed ? 'The document open here is not signed.' : 'The document was not signed.');
     return;
   }
   // Reopen the signed file: the editor then shows exactly what was saved, and later edits are

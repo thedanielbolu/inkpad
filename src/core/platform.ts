@@ -291,7 +291,8 @@ class WebPlatform implements Platform {
     const data = { files: files.map((f) => new File([f.bytes as BlobPart], f.name, { type: f.mime || mimeOf(f.name) })) };
     const send = async (): Promise<string> => {
       // A tap beside the share window closes it and goes on to the page, where a pen would leave a dot. Catch it.
-      const shield = h('div', { class: 'ui-shield' });
+      // It also counts as a dialog, so that no key reaches the document meanwhile.
+      const shield = h('div', { class: 'ui-backdrop ui-shield' });
       onPressOutside(shield, () => shield.remove());
       document.body.append(shield);
       try {

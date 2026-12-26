@@ -201,8 +201,8 @@ textarea.ui-input { resize: vertical; line-height: 1.4; }
 .ui-intro { margin: 0; color: var(--mut); }
 .ui-error { color: var(--danger); margin: 0; }
 
-.ui-shield { position: fixed; inset: 0; z-index: 100; }
 .ui-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.32); display: grid; place-items: center; padding: 16px; animation: ui-fade 0.12s ease-out; }
+.ui-shield { background: none; animation: none; }
 .ui-dialog { background: var(--panel); border-radius: 14px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35); width: min(440px, 94vw); max-height: 90vh; display: flex; flex-direction: column; user-select: text; }
 .ui-dialog-head { display: flex; align-items: center; padding: 14px 16px 4px; gap: 8px; }
 .ui-dialog-head h2 { margin: 0; font-size: 15px; flex: 1; }
