@@ -2,7 +2,9 @@
  * Platform adapter: the only code that differs between the desktop (Electron) app and the web app.
  * Features must go through `app.platform` for files, never touch `window.inkpadDesktop` directly.
  */
+import { zipSync } from 'fflate';
 import type { OpenedFile } from './types';
+import { isIOS } from './util';
 
 export interface SaveRequest {
   bytes: Uint8Array;
@@ -38,8 +40,16 @@ export interface Platform {
   pickFiles(o?: { multiple?: boolean; extensions?: string[]; title?: string }): Promise<OpenedFile[]>;
   /** Save bytes. Returns null when cancelled. */
   saveFile(o: SaveRequest): Promise<SaveResult | null>;
-  /** Save several files at once (desktop: pick a folder; web: one download each). Returns count saved. */
-  saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[], title?: string): Promise<number>;
+  /**
+   * True where saving only starts a download that the person can still turn down (Safari on iPad and iPhone). It never
+   * tells us what they chose, so don't say that a file is saved.
+   */
+  readonly asksFirst?: boolean;
+  /**
+   * Save several files at once (desktop: pick a folder; web: one download each; iPad and iPhone: one zip with
+   * the name `zipName`). Returns count saved.
+   */
+  saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[], title: string, zipName: string): Promise<number>;
   /** Window title / edited dot / represented file. */
   setDocumentState(o: { title: string; dirty: boolean; path?: string | null }): void;
   /** Files opened from Finder, the Dock, the command line or the OS "Open with". */
@@ -161,10 +171,26 @@ const MIME_BY_EXT: Record<string, string> = {
 
 const extOf = (name: string) => (name.match(/\.[^.]+$/)?.[0] || '').toLowerCase();
 
+/** One zip with all the files. PDFs are compressed already, so they are stored as they are. */
+function zip(files: { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const byName = new Map<string, Uint8Array>();
+  for (const f of files) {
+    let { name } = f;
+    for (let n = 2; byName.has(name); n++) name = f.name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
+    byName.set(name, f.bytes);
+  }
+  return zipSync(Object.fromEntries(byName), { level: 0 });
+}
+
 class WebPlatform implements Platform {
   kind = 'web' as const;
   os = detectOs();
   private openCbs: ((f: OpenedFile[]) => void)[] = [];
+  get asksFirst() {
+    return isIOS();
+  }
+  /** Where downloads start on iPad and iPhone. It stays, since Safari may still be asking about the last one. */
+  private frame?: HTMLIFrameElement;
 
   constructor() {
     // Files launched through the installed PWA's file handler.
@@ -260,18 +286,34 @@ class WebPlatform implements Platform {
   }
 
   private download(bytes: Uint8Array, name: string, mime: string) {
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+    // Safari on iPad and iPhone follows a download link like any other. It opens a file it can show in place of
+    // InkPad, but offers to download plain data, and the name still makes that a PDF. By then it has begun to leave
+    // the page, and a page in that state never loads another font: PDFs opened later stay blank. So the link goes
+    // in a hidden frame, and only that one is left.
+    const ios = isIOS();
+    if (ios && !this.frame) {
+      this.frame = document.createElement('iframe');
+      this.frame.hidden = true;
+      this.frame.title = 'Downloads';
+      document.body.append(this.frame);
+    }
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: ios ? 'application/octet-stream' : mime }));
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
-    document.body.append(a);
+    (this.frame?.contentDocument ?? document).body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
-  async saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[]) {
+  async saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[], _title: string, zipName: string) {
     const w = window as any;
+    if (isIOS() && files.length > 1) {
+      // Safari asks about each download, and a new question replaces the one before. Only the last file would arrive.
+      this.download(zip(files), zipName, MIME_BY_EXT['.zip']);
+      return files.length;
+    }
     if (w.showDirectoryPicker && files.length > 1) {
       try {
         const dir = await w.showDirectoryPicker({ mode: 'readwrite' });

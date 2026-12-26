@@ -74,7 +74,7 @@ export async function exportData(app: App, forms: FormsController, format: 'json
     mime: format === 'json' ? 'application/json' : 'application/vnd.adobe.xfdf',
     title: 'Export Form Data',
   });
-  if (r) app.ui.toast(app.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
+  if (r) app.announceSaved(r);
 }
 
 export async function importData(app: App, forms: FormsController) {

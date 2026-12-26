@@ -5,7 +5,7 @@
 import { Emitter } from './events';
 import { exportPdf, type ExportOptions, type ExportResult } from './export';
 import { NeedPasswordError, detectEncryption, getPdfPage, getPdfTextItems, loadPdf } from './pdf';
-import { createPlatform } from './platform';
+import { createPlatform, type SaveResult } from './platform';
 import type { Command, ExportHookEntry, Importer, Mode, ObjectType, PageLayer, Panel, TextProvider, Tool, View } from './registry';
 import { Registry } from './registry';
 import { Store } from './store';
@@ -449,7 +449,7 @@ export class App extends Emitter<AppEvents> {
       this.store.markSaved();
       this.store.emit('change', { meta: true });
       this.emit('saved', { name: r.name, path: r.path, bytes: res.bytes });
-      ui.toast(this.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
+      this.announceSaved(r);
       return true;
     } catch (err) {
       this.reportError('Could not save', err);
@@ -459,10 +459,16 @@ export class App extends Emitter<AppEvents> {
     }
   }
 
+  /** Say that a file was saved, unless the browser is still asking about it. */
+  announceSaved(r: SaveResult) {
+    if (this.platform.asksFirst) return;
+    ui.toast(this.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
+  }
+
   /** Save arbitrary bytes as a new file (exports, extracted pages...). */
   async saveCopy(bytes: Uint8Array, name: string, title = 'Save'): Promise<boolean> {
     const r = await this.platform.saveFile({ bytes, name, saveAs: true, title });
-    if (r) ui.toast(this.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
+    if (r) this.announceSaved(r);
     return !!r;
   }
 }
