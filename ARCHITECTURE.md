@@ -126,7 +126,9 @@ be burned into the page (raster pages, or the user chose to flatten). Text rende
 `FONT_CSS[family]` with the same `lineHeight` and `padding` you pass to `ctx.drawText`, so saved text lands exactly
 where it was shown. Hooks (`app.registerExportHook`): `beforeExport`, `prepareSource` (decrypt, apply form values),
 `pageMode` ('raster' forces rasterising, e.g. redaction), `rasterPaint`, `decoratePage` (watermarks, headers, OCR
-text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = last).
+text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = last). Before all of them, `asIs` can hand
+out finished bytes, and nothing is built: a signed file is saved unchanged until the state differs from the one it was
+opened with. So keep what a save writes in the state, or emit `externalChange` when it changes.
 
 ## Modes and command ids
 

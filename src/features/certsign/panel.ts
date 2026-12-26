@@ -107,7 +107,7 @@ export function renderPanel(el: HTMLElement, app: App, state: PanelState, action
       h('h3', { class: 'm-section-label certsign-section-label' }, n === 1 ? '1 signature' : `${n} signatures`),
       h('p', { class: 'certsign-overall', role: 'status' }, overallSummary(state.reports)),
       h('div', { class: 'certsign-list', role: 'list' }, state.reports.map(card)),
-      h('p', { class: 'ui-help certsign-note' }, 'InkPad has no list of trusted authorities, so identities are shown as not verified. Saving rewrites the file, so existing signatures no longer validate in the saved copy.'),
+      h('p', { class: 'ui-help certsign-note' }, 'InkPad has no list of trusted authorities, so identities are shown as not verified. Saving an unchanged document keeps its signatures. Saving it after a change rewrites the file, and they no longer validate.'),
     );
   }
   el.replaceChildren(h('div', { class: 'certsign-panel' }, content, footer));
