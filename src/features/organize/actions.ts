@@ -331,7 +331,7 @@ export class Organizer {
       if (!files) return;
       const n = await app.platform.saveFiles(files, 'Save extracted pages', partsZipName(this.base(), files.length));
       saved = n > 0;
-      if (saved && !app.platform.asksFirst) app.ui.toast(`Saved ${plural(n, 'file')}`, { kind: 'success' });
+      if (saved) app.ui.toast(`Saved ${plural(n, 'file')}`, { kind: 'success' });
     } else {
       const res = await app.exportPdf({ purpose: 'extract', pageIds: ids }, 'Extracting pages');
       if (!res) return;
@@ -400,6 +400,6 @@ export class Organizer {
     );
     if (!files) return;
     const n = await app.platform.saveFiles(files, 'Save split files', partsZipName(this.base(), files.length));
-    if (n && !app.platform.asksFirst) app.ui.toast(`Saved ${plural(n, 'file')}`, { kind: 'success' });
+    if (n) app.ui.toast(`Saved ${plural(n, 'file')}`, { kind: 'success' });
   }
 }

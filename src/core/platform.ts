@@ -4,6 +4,7 @@
  */
 import { zipSync } from 'fflate';
 import type { OpenedFile } from './types';
+import { dialog, h, onPressOutside, toast } from './ui';
 import { isIOS } from './util';
 
 export interface SaveRequest {
@@ -26,6 +27,8 @@ export interface SaveResult {
   name: string;
   path?: string;
   handle?: any;
+  /** Saved or sent through the share window of an iPad or iPhone, which confirms it itself. */
+  shared?: boolean;
 }
 
 export interface RecentFile {
@@ -41,13 +44,8 @@ export interface Platform {
   /** Save bytes. Returns null when cancelled. */
   saveFile(o: SaveRequest): Promise<SaveResult | null>;
   /**
-   * True where saving only starts a download that the person can still turn down (Safari on iPad and iPhone). It never
-   * tells us what they chose, so don't say that a file is saved.
-   */
-  readonly asksFirst?: boolean;
-  /**
-   * Save several files at once (desktop: pick a folder; web: one download each; iPad and iPhone: one zip with
-   * the name `zipName`). Returns count saved.
+   * Save several files at once (desktop: pick a folder; web: one download each; iPad and iPhone: the share window,
+   * or one zip with the name `zipName` where that is missing). Returns count saved.
    */
   saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[], title: string, zipName: string): Promise<number>;
   /** Window title / edited dot / represented file. */
@@ -188,9 +186,6 @@ class WebPlatform implements Platform {
   kind = 'web' as const;
   os = detectOs();
   private openCbs: ((f: OpenedFile[]) => void)[] = [];
-  get asksFirst() {
-    return isIOS();
-  }
   /** Where downloads start on iPad and iPhone. It stays, since Safari may still be asking about the last one. */
   private frame?: HTMLIFrameElement;
 
@@ -283,27 +278,49 @@ class WebPlatform implements Platform {
         console.warn('showSaveFilePicker failed, downloading instead', err);
       }
     }
-    const shared = await this.share([{ name: o.name, bytes: o.bytes, mime }]);
-    if (shared === false) return null;
-    if (!shared) this.download(o.bytes, o.name, mime);
+    if (isIOS()) return (await this.share([{ name: o.name, bytes: o.bytes, mime }], o.name)) ? { name: o.name, shared: true } : null;
+    this.download(o.bytes, o.name, mime);
     return { name: o.name };
   }
 
   /**
-   * Opened from the Home Screen of an iPad or iPhone, a download fills the screen with a page of its own. The share
-   * window has "Save to Files" and leaves InkPad in view. Returns false when it was cancelled, and nothing when it
-   * can't be used: elsewhere, or when preparing the file took so long that the tap no longer counts.
+   * Save on an iPad or iPhone. The share window there has "Save to Files", can replace the file that was opened, and
+   * tells us whether anything came of it. Returns false when nothing was saved, as far as we know.
    */
-  private async share(files: { name: string; bytes: Uint8Array; mime?: string }[]): Promise<boolean | undefined> {
-    if ((navigator as any).standalone !== true) return;
+  private async share(files: { name: string; bytes: Uint8Array; mime?: string }[], zipName: string): Promise<boolean> {
     const data = { files: files.map((f) => new File([f.bytes as BlobPart], f.name, { type: f.mime || mimeOf(f.name) })) };
-    if (!navigator.canShare?.(data)) return;
-    try {
-      await navigator.share(data);
-      return true;
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return false;
+    const send = async (): Promise<string> => {
+      // A tap beside the share window closes it and goes on to the page, where a pen would leave a dot. Catch it.
+      const shield = h('div', { class: 'ui-shield' });
+      onPressOutside(shield, () => shield.remove());
+      document.body.append(shield);
+      try {
+        await navigator.share(data); // called during the tap, or Safari refuses
+        return 'done';
+      } catch (err: any) {
+        return String(err?.name);
+      } finally {
+        shield.remove();
+      }
+    };
+    let outcome = navigator.canShare?.(data) ? await send() : '';
+    if (outcome === 'NotAllowedError') {
+      // Preparing the file took so long that the tap no longer counts. Ask for another one.
+      let again: Promise<string> | undefined;
+      const ready = dialog({
+        title: files.length > 1 ? `${files.length} files are ready` : `“${files[0].name}” is ready`,
+        body: h('p', null, 'Tap Save to choose where to put it.'),
+        actions: [{ label: 'Cancel', value: 'cancel' }, { label: 'Save…', primary: true, value: 'save', run: () => void (again = send()) }],
+      });
+      outcome = (await ready.result) === 'save' ? await again! : 'AbortError';
     }
+    if (outcome === 'done' || outcome === 'AbortError') return outcome === 'done';
+    // No share window, for example on a page without https. Safari asks about each download, and a new question replaces
+    // the one before, so several files go into one.
+    if (files.length > 1) this.download(zip(files), zipName, MIME_BY_EXT['.zip']);
+    else this.download(files[0].bytes, files[0].name, mimeOf(files[0].name));
+    toast('Safari is asking about a download. InkPad can’t see your answer, so it doesn’t count the file as saved.', { ms: 9000 });
+    return false;
   }
 
   private download(bytes: Uint8Array, name: string, mime: string) {
@@ -330,13 +347,7 @@ class WebPlatform implements Platform {
 
   async saveFiles(files: { name: string; bytes: Uint8Array; mime?: string }[], _title: string, zipName: string) {
     const w = window as any;
-    const shared = await this.share(files);
-    if (shared !== undefined) return shared ? files.length : 0;
-    if (isIOS() && files.length > 1) {
-      // Safari asks about each download, and a new question replaces the one before. Only the last file would arrive.
-      this.download(zip(files), zipName, MIME_BY_EXT['.zip']);
-      return files.length;
-    }
+    if (isIOS()) return (await this.share(files, zipName)) ? files.length : 0;
     if (w.showDirectoryPicker && files.length > 1) {
       try {
         const dir = await w.showDirectoryPicker({ mode: 'readwrite' });

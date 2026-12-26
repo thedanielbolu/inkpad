@@ -287,7 +287,7 @@ async function runSigningSave(app: App) {
   if (S.justSigned) {
     // Reopening did not happen (cancelled or failed): still tell the user what was saved.
     S.justSigned = null;
-    app.ui.toast(`${app.platform.asksFirst ? 'Signed' : 'Signed and saved'} ${info.name}. Any later change invalidates the signature.`, { kind: 'success', ms: 8000 });
+    app.ui.toast(`Signed and saved ${info.name}. Any later change invalidates the signature.`, { kind: 'success', ms: 8000 });
   }
 }
 
@@ -337,7 +337,7 @@ async function onDoc(app: App, saved?: Uint8Array) {
   const show = { label: 'Show', run: () => app.shell?.showRight(PANEL_ID) };
   if (fresh) {
     app.shell?.showRight(PANEL_ID);
-    app.ui.toast(`${app.platform.asksFirst ? 'Signed' : 'Signed and saved'} ${src.name}. Any later change invalidates the signature, so sign again after editing.`, { kind: 'success', ms: 8000 });
+    app.ui.toast(`Signed and saved ${src.name}. Any later change invalidates the signature, so sign again after editing.`, { kind: 'success', ms: 8000 });
     return;
   }
   const k = reports.length;

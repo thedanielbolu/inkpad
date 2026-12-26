@@ -61,6 +61,8 @@ export class Shell {
 
   constructor(private app: App) {
     const desktop = app.platform.kind === 'desktop';
+    // An iPad or iPhone has a real save window. Other browsers only download.
+    const saves = desktop || isIOS();
     // The Mac app uses the Mercury design; `?ui=mercury` previews it in a browser.
     this.mercury = desktop || new URLSearchParams(location.search).get('ui') === 'mercury';
     if (this.mercury) document.documentElement.dataset.ui = 'mercury';
@@ -82,7 +84,7 @@ export class Shell {
         ),
         h('button', { class: 'tb-btn icon', title: 'Sidebar', 'aria-label': 'Toggle sidebar', html: PanelLeft, onclick: () => this.toggleLeft() }),
         h('button', { class: 'tb-btn icon', title: 'Properties', 'aria-label': 'Toggle properties', html: PanelRight, onclick: () => this.toggleRight() }),
-        h('button', { class: 'tb-btn primary', title: `Save (${prettyShortcut('Mod+S')})`, 'aria-label': desktop ? 'Save' : 'Download PDF', onclick: () => app.run('save') }, svgEl(Save), h('span', null, desktop ? 'Save' : 'Download')),
+        h('button', { class: 'tb-btn primary', title: `Save (${prettyShortcut('Mod+S')})`, 'aria-label': saves ? 'Save' : 'Download PDF', onclick: () => app.run('save') }, svgEl(Save), h('span', null, saves ? 'Save' : 'Download')),
       ),
     );
     this.strip = h('div', { class: 'strip', role: 'toolbar', 'aria-label': 'Tools' });

@@ -459,9 +459,9 @@ export class App extends Emitter<AppEvents> {
     }
   }
 
-  /** Say that a file was saved, unless the browser is still asking about it. */
+  /** Say that a file was saved, unless the system already did. */
   announceSaved(r: SaveResult) {
-    if (this.platform.asksFirst) return;
+    if (r.shared) return;
     ui.toast(this.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
   }
 
