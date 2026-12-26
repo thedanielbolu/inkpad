@@ -11,14 +11,14 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-25 by Claude.
+Last updated 2026-12-26 by Claude.
 
 - `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
   at the owner's request.
 - `feature/ipad-touch` adds touch and stylus support for iPad, for both looks. It is the first step towards an
-  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open, but **not ready to
-  merge**: Safari in the iPad simulator showed problems with saving, the pen and the keyboard. See Known problems.
-  Typecheck, all 457 tests and the build passed on 2026-12-24. The code hasn't changed since.
+  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open and ready to merge when the owner
+  decides. It was tried in Safari on Apple's iPad simulator, and everything found there is fixed and checked again.
+  Typecheck, all 491 tests and the build pass.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was deployed
   before the touch work, so it doesn't have it yet. Both Mac downloads are linked from the start screen and the README.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
@@ -32,53 +32,37 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `feature/ipad-touch` | The iPad fixes: `src/core/platform.ts`, `src/ui/{touch,viewer,shell}.ts`, `src/features/{draw,fillsign,edit,comments,organize}/`, their tests | 2026-12-25 |
 
 ## Next up
 
-1. Fix the iPad problems under Known problems on `feature/ipad-touch`, saving first. Add tests and check each one again
-   in the simulator. Then review [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). Leave the merge decision to the owner. After a
-   merge, ask the owner before running `pages.yml` from `main` to put touch support on the public site.
-2. Try the branch on a real iPad in Safari, with a finger, an Apple Pencil and the on-screen keyboard.
-3. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+1. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) waits for the owner's decision. After a merge, ask the
+   owner before running `pages.yml` from `main` to put touch support on the public site.
+2. Try it on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
+   that takes nothing but its address.
+3. Keep the signature when a signed PDF is saved again without a change. See Known problems. This affects the Mac app
+   and 0.4.0 as well.
+4. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
    needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
-4. Set up a Developer ID Application certificate with its private key and a `notarytool`
+5. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-5. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+6. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-6. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
+7. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
 
 ## Not tested
 
 - Touch on a real iPad or iPhone, including Apple Pencil, resting a palm and Scribble. OCR in WebKit.
-- In the iPad simulator: Compare, turning the iPad, printing, dark mode and the Mercury look.
+- The iPad fixes on a real device. They were checked in the simulator (iPad Air 11-inch, iOS 27.3), which has no
+  Apple Pencil, printer or AirDrop. How a Pencil's pressure looks was only calculated.
+- A fast mouse on Windows. The jagged pen lines and their fix are calculated from how Windows reports positions.
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
 ## Known problems
-
-Found in Safari on the iPad simulator (iPad Air 11-inch, iOS 27.3), none fixed yet. "Tried" means it worked when
-patched into the open page. It is not in the code.
-
-- **Download replaces InkPad with the PDF** and saves nothing. Safari opens PDF links even straight from a tap. Going
-  back brings the edits back, slowly. Tried: type `application/octet-stream` in `download()` in `src/core/platform.ts`.
-  Safari then asks to download, InkPad stays open and the PDF lands in Files.
-- **Split, and Extract to separate files, save only the last file**, but InkPad counts them all. Extract with "Delete the
-  pages" would then remove pages that were never saved. Idea, not tried: one zip on iPad and iPhone.
-- **Pen curves come out almost straight.** Safari bundles moves, and `src/features/draw/index.ts` reads only the main
-  event. Use `getCoalescedEvents()` as `src/features/fillsign/pad.ts` does. Check the eraser too.
-- **No keyboard for the next text box** after closing the keyboard with its own key. Tried: on `touchend`, focus
-  the field again when `document.hasFocus()` is false.
-- **No keyboard for a new sticky note**, probably because its field is focused twice. Tried: skip the second focus.
-- **The toolbar slides out of view** while typing low on a page, because Safari moves the whole window. Tried: scroll the
-  window back to 0 and let `watchKeyboard()` in `src/ui/touch.ts` move the page.
-- Smaller: closing the keyboard doesn't finish the text until the next tap, and the start screen offers the Mac downloads.
-
-Everywhere:
 
 - Visual Compare checks the first 100 page positions. A deletion can shift all later visual
   comparisons. Text Compare aligns repeated headings, but identical pages can remain ambiguous.
@@ -90,7 +74,13 @@ Everywhere:
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
-  breaks any signature already in it.
+  breaks any signature already in it. That includes saving a signed PDF again without a change, which replaces the
+  signed file with one whose signature no longer counts. Idea from a review: hand out the signed bytes again until the
+  store's `history` event or `externalChange` fires.
+- **An iPad page without https**, such as a dev server over Wi-Fi, has no share window. Saving falls back to a download
+  there, and InkPad never counts it as saved.
+- **Copy in the iPad's share window** counts as saved too, and Print probably does, because Safari doesn't say what
+  was chosen. The iPad app can do better.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
@@ -102,6 +92,9 @@ Everywhere:
   trademark, but other apps use the name. A proper trademark search is still needed before selling it.
 - The iPad app will wrap this web build. It won't be a separate Swift app. iPad comes first, then iPhone.
 - `src/ui/touch.ts` decides what a finger means before the viewer sees it. The mouse path stays as it was.
+- On an iPad or iPhone, files are saved through the share window. Safari never says whether a download was accepted, so
+  a download there must not count as saved. The odd things Safari does are explained where the code deals with them:
+  `platform.ts` (downloads, fonts), `touch.ts` (keyboard) and `print.ts`.
 - Mercury applies to the Mac app only. The web build keeps its own look for now. Open `/?ui=mercury` on
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -112,6 +105,22 @@ Everywhere:
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-26 · Claude · `feature/ipad-touch` · iPad problems fixed and checked in the simulator
+
+- Fixed everything the entry below found, and what turned up on the way: after a download Safari loaded no more fonts,
+  so PDFs opened later stayed blank and printing hung. Print options cleared the pages. A tap beside a dialog pressed
+  what was underneath. Text typed past the edge of a page moved its contents, in 0.4.0 and on the Mac as well.
+- Saving on an iPad now uses the share window (Save to Files), which can also replace the file that was opened. A
+  download that was turned down still counted as saved.
+- Two rounds of independent review found eight more problems, all confirmed by running code and fixed.
+- Checked in Safari in the simulator, by touch: saving, splitting, printing, the keyboard with the iPad upright and
+  turned, switching apps and tabs, the pen, signing by hand and with a certificate, Organize, Compare, dark mode, the
+  Mercury look, and InkPad opened from the Home Screen. What the review fixes touched was checked there again.
+- Also ran on the final code: typecheck, all 491 tests, the build, the touch checks in Chromium at six sizes, the
+  mouse checks in both looks, pictures compared with 0.4.0, the WebKit checks (in the simulator, since WebKit draws
+  nothing while the Mac is locked), the Mac app from source, and 27,000 random steps.
+- Left: see Next up and Not tested.
 
 ### 2026-12-25 · Claude · `feature/ipad-touch` · Tested in the iPad simulator, fixes still to do
 
