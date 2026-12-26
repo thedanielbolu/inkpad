@@ -29,6 +29,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/hidden-info-keeps-text` | The self-check in `src/core/export.ts` and `src/core/pdf.ts`, `src/features/protect/sanitize.ts`, `tests/protect*.test.ts` | 2026-12-26 |
 
 ## Next up
 
