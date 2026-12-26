@@ -29,6 +29,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/keep-signature-on-save` | `src/features/certsign/`, the save path in `src/core/export.ts` and `src/core/registry.ts`, `tests/certsign*` | 2026-12-26 |
 
 ## Next up
 
