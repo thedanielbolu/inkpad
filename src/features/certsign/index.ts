@@ -6,6 +6,9 @@
  * saving, so the signed bytes are exactly what is written. The signed file is then reopened, so the
  * editor shows what was saved and the Signatures panel validates it.
  *
+ * Building a file anew breaks its signatures. So a signed file, whether signed here or only opened, is
+ * saved again byte for byte until something in it changes (the asIs export hook).
+ *
  * Passwords live only in memory for the duration of one signing save.
  */
 import { FileKey, IdCard, ShieldCheck } from 'lucide-static';
@@ -18,7 +21,7 @@ import { fromBase64 } from './ids';
 import { ensureId, openIdManager, signOptionsDialog, type SignChoice } from './dialogs';
 import { overallSummary, renderPanel, type PanelState } from './panel';
 import { ENCRYPTED_MESSAGE, SignRefusedError, layoutAppearance, measureHelvetica, signPdfBytes, winAnsiSafe, type Box, type VisiblePlacement } from './sign';
-import { hasSignatures, validateSignatures } from './verify';
+import { findSignatures, hasSignatures, validateSignatures } from './verify';
 import './style.css';
 
 const PLACE_TOOL = 'certsign-place';
@@ -30,22 +33,32 @@ interface Pending {
   date: Date;
 }
 
+/** A signed file and the document state that stands for it (Store.checkpoint). */
+interface SignedFile {
+  bytes: Uint8Array;
+  state: string;
+}
+
 /** Module state (one app per window). */
 const S = {
   pending: null as Pending | null,
   /** True only while our own Save As runs. */
   armed: false,
   placing: false,
-  signed: null as Uint8Array | null,
+  /** What the current save signed. */
+  signed: null as SignedFile | null,
   refused: null as string | null,
   /** First signing failure of the current save: the export engine retries a failed export with
    *  rasterised pages, and that retry must not produce a signed image-only copy. */
   failure: null as Error | null,
-  justSigned: null as { name: string; size: number } | null,
+  justSigned: null as { name: string; bytes: Uint8Array } | null,
   panel: { phase: 'idle', reports: [] } as PanelState,
   panelEl: null as HTMLElement | null,
   // An ordinary save leaves the source untouched. Revalidate the written revision instead.
   savedRevision: null as Uint8Array | null,
+  /** The signed file in the editor, handed out again while the document is in its state. Null without signatures,
+   *  and once form values or the protection changed: those are not part of the state and can't be undone. */
+  original: null as SignedFile | null,
   docToken: 0,
 };
 
@@ -65,6 +78,12 @@ function refreshPanel(app: App) {
 }
 
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+
+/** The file as it was opened. The pages of a restored draft may come from an earlier one. */
+function openedFile(app: App) {
+  const id = app.store.recoveryBaseId ?? app.store.primarySourceId;
+  return app.store.isOpen && id ? app.store.source(id) : null;
+}
 
 // ------------------------------------------------------------------ preview (editor) rendering
 
@@ -186,7 +205,7 @@ async function signCommand(app: App) {
   if (existing) {
     const ok = await app.ui.confirmDialog(
       'Sign a signed document?',
-      `This PDF already has ${n(existing, 'digital signature', 'digital signatures')}. Saving rewrites the file, so ${existing === 1 ? 'it' : 'they'} will no longer validate. Only your new signature will.`,
+      `This PDF already has ${n(existing, 'digital signature', 'digital signatures')}. Signing rewrites the file, so ${existing === 1 ? 'it' : 'they'} will no longer validate. Only your new signature will.`,
       { ok: 'Sign anyway' },
     );
     if (!ok) return;
@@ -221,6 +240,12 @@ async function placementFor(app: App, place: NonNullable<Pending['place']>): Pro
   return { pageIndex, rect: place.rect, userRotate: page.rotate, view: [...pp.view], srcRotate: pp.rotate, pageSize: { w: page.w, h: page.h } };
 }
 
+/** The signed file itself while nothing in it was changed. Undoing every change counts as well. */
+function unchangedFile(opts: { purpose: string; pageIds?: string[] }, app: App) {
+  if (S.armed || opts.purpose !== 'save' || opts.pageIds) return;
+  if (S.original && S.original.state === app.store.checkpoint()) return S.original.bytes;
+}
+
 async function postProcess(bytes: Uint8Array, opts: { purpose: string; pageIds?: string[]; onProgress?: (f: number, t?: string) => void }, app: App) {
   const req = S.pending;
   if (!req || !S.armed || opts.purpose !== 'save' || opts.pageIds) return bytes;
@@ -240,7 +265,7 @@ async function postProcess(bytes: Uint8Array, opts: { purpose: string; pageIds?:
       visible: req.place ? await placementFor(app, req.place) : undefined,
       signatureLength: c.signatureLength,
     });
-    S.signed = out;
+    S.signed = { bytes: out, state: app.store.checkpoint() };
     return out;
   } catch (err) {
     if (err instanceof SignRefusedError) S.refused = err.message;
@@ -267,7 +292,7 @@ async function runSigningSave(app: App) {
     app.viewer?.refreshLayers();
   }
   const refused = S.refused as string | null;
-  const signed = S.signed as Uint8Array | null;
+  const signed = S.signed as SignedFile | null;
   S.signed = null;
   S.refused = null;
   S.failure = null;
@@ -280,15 +305,15 @@ async function runSigningSave(app: App) {
     if (!ok) app.ui.toast('The document was not signed.');
     return;
   }
+  // Until the signed file is open, it stands for the document it was made from: saving that again
+  // must not replace it with an unsigned one.
+  S.original = signed;
   // Reopen the signed file: the editor then shows exactly what was saved, and later edits are
   // made on top of the signed version (and invalidate the signature when saved).
-  S.justSigned = { name: info.name, size: signed.length };
-  await app.openFiles([{ name: info.name, bytes: signed, path: info.path, handle: app.store.fileHandle ?? undefined }], { replace: true });
-  if (S.justSigned) {
-    // Reopening did not happen (cancelled or failed): still tell the user what was saved.
-    S.justSigned = null;
-    app.ui.toast(`Signed and saved ${info.name}. Any later change invalidates the signature.`, { kind: 'success', ms: 8000 });
-  }
+  S.justSigned = { name: info.name, bytes: signed.bytes };
+  await app.openFiles([{ name: info.name, bytes: signed.bytes, path: info.path, handle: app.store.fileHandle ?? undefined }], { replace: true });
+  // Reopening did not happen (cancelled or failed): still show the user what was saved.
+  if (S.justSigned) void onDoc(app, signed.bytes);
 }
 
 // ------------------------------------------------------------------ validation
@@ -296,6 +321,7 @@ async function runSigningSave(app: App) {
 async function onDoc(app: App, saved?: Uint8Array) {
   const token = ++S.docToken;
   S.savedRevision = null;
+  if (!saved) S.original = null;
   if (S.pending && !S.armed) {
     S.pending = null;
     if (app.activeTool === PLACE_TOOL) {
@@ -305,18 +331,19 @@ async function onDoc(app: App, saved?: Uint8Array) {
   }
   S.panel = { phase: 'idle', reports: [] };
   refreshPanel(app);
-  if (!app.store.isOpen || !app.store.primarySourceId) return;
-  const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
-  const fresh = S.justSigned && S.justSigned.name === src.name && S.justSigned.size === src.bytes.length;
-  S.justSigned = null;
+  const src = openedFile(app);
+  if (!src) return;
   const bytes = saved ?? src.bytes;
+  const fresh = S.justSigned?.bytes === bytes ? S.justSigned : null;
+  S.justSigned = null;
   if (!hasSignatures(bytes)) {
     // No signatures to check. Don't retain a second copy of a potentially large document.
     if (saved) S.savedRevision = new Uint8Array();
-    S.panel = { phase: 'done', reports: [] };
+    S.panel = { phase: 'done', reports: [], lost: !!saved && findSignatures(src.bytes).length > 0 };
     refreshPanel(app);
     return;
   }
+  if (!saved) S.original = { bytes, state: app.store.checkpoint() };
   S.savedRevision = saved ?? null;
   S.panel = { phase: 'checking', reports: [] };
   refreshPanel(app);
@@ -337,20 +364,21 @@ async function onDoc(app: App, saved?: Uint8Array) {
   const show = { label: 'Show', run: () => app.shell?.showRight(PANEL_ID) };
   if (fresh) {
     app.shell?.showRight(PANEL_ID);
-    app.ui.toast(`Signed and saved ${src.name}. Any later change invalidates the signature, so sign again after editing.`, { kind: 'success', ms: 8000 });
+    app.ui.toast(`Signed and saved ${fresh.name}. Saving it again or as a copy keeps the signature. Any change invalidates it, so sign again after editing.`, { kind: 'success', ms: 8000 });
     return;
   }
   const k = reports.length;
-  app.ui.toast(
-    `This document has ${n(k, 'digital signature', 'digital signatures')}. ${overallSummary(reports)} Saving rewrites the file, so ${k === 1 ? 'the signature' : 'the signatures'} will no longer validate in the saved copy.`,
-    { kind: 'warn', ms: 10000, action: show },
-  );
+  const broken = reports.every((r) => r.status === 'changed' || r.status === 'invalid');
+  const caution = ` If you change the document and save it, ${k === 1 ? 'the signature' : 'the signatures'} will no longer validate.`;
+  app.ui.toast(`This document has ${n(k, 'digital signature', 'digital signatures')}. ${overallSummary(reports)}${broken ? '' : caution}`, { kind: 'warn', ms: 10000, action: show });
 }
 
 async function validateCommand(app: App) {
-  if (!needDoc(app) || !app.store.primarySourceId) return;
-  const src = app.store.source(app.store.recoveryBaseId ?? app.store.primarySourceId);
+  if (!needDoc(app)) return;
+  const src = openedFile(app);
+  if (!src) return;
   const token = ++S.docToken;
+  const { lost } = S.panel;
   const prog = app.ui.progress('Validating signatures');
   S.panel = { phase: 'checking', reports: [] };
   refreshPanel(app);
@@ -367,12 +395,12 @@ async function validateCommand(app: App) {
     prog.close();
   }
   if (token !== S.docToken) return;
-  S.panel = { phase: 'done', reports };
+  S.panel = { phase: 'done', reports, lost };
   refreshPanel(app);
   app.shell?.showRight(PANEL_ID);
   const allValid = reports.length > 0 && reports.every((r) => r.status === 'valid');
   const asOpened = app.store.dirty && reports.length ? ' This check excludes unsaved changes.' : '';
-  app.ui.toast(`${overallSummary(reports)}${asOpened}`, { kind: !reports.length ? 'info' : allValid ? 'success' : 'warn', ms: 6000 });
+  app.ui.toast(`${overallSummary(reports, lost)}${asOpened}`, { kind: !reports.length ? 'info' : allValid ? 'success' : 'warn', ms: 6000 });
 }
 
 // ------------------------------------------------------------------ feature
@@ -471,11 +499,14 @@ const feature: Feature = {
       },
     });
 
-    app.registerExportHook({ id: 'certsign-sign', order: 1000, postProcess: (bytes, opts, a) => postProcess(bytes, opts, a) });
+    app.registerExportHook({ id: 'certsign-sign', order: 1000, asIs: unchangedFile, postProcess: (bytes, opts, a) => postProcess(bytes, opts, a) });
+    app.on('externalChange', () => (S.original = null));
 
     app.store.on('doc', () => void onDoc(app));
     app.on('saved', ({ bytes }) => {
-      if (!S.armed) void onDoc(app, bytes);
+      // Saved as it was: the panel shows these very bytes already, or is still checking them.
+      const shown = S.savedRevision ?? openedFile(app)?.bytes;
+      if (!S.armed && bytes !== shown) void onDoc(app, bytes);
     });
   },
 };
