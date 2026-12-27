@@ -4,8 +4,7 @@
  * Strategy
  *  - The primary source is loaded and modified in place, so its forms, bookmarks, metadata and
  *    links survive. Pages from other sources are copied in. Pages are re-ordered, rotated, duplicated
- *    and removed to match the working document. They first get what they inherit from the page tree
- *    (pagetree.ts). Nothing of removed pages stays (leftovers.ts).
+ *    and removed to match the working document. Nothing of removed pages stays (leftovers.ts).
  *  - Encrypted sources that no `prepareSource` hook could decrypt, pages a hook marks as 'raster'
  *    (e.g. redaction), and `rasterAll` exports are rendered by pdf.js and embedded as images.
  *  - Each object's ObjectType.export() draws it; then `decoratePage`, `finalizeDoc` and
@@ -312,7 +311,7 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
           loaded.set(src.id, null);
           warnings.push(`“${src.name}” is password-protected, so its pages were saved as images. Remove the protection (Protect › Remove password) to keep them editable.`);
         } else {
-          detachPages(doc);
+          detachPages(doc); // the page tree is built anew below
           loaded.set(src.id, doc);
         }
       } catch (err) {
