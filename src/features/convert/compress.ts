@@ -152,7 +152,7 @@ export async function compressBytes(input: Uint8Array, level: CompressLevel, pro
   prog(0.82, 'Compressing streams');
   await recompressStreams(doc, { onYield: yieldUI, cancelled });
   if (cancelled()) throw new Cancelled();
-  collectGarbage(doc);
+  if (images) collectGarbage(doc); // the replaced ones can have had a color profile
   renumber(doc); // qpdf needs that to set a password
   prog(0.95, 'Writing file');
   await yieldUI();

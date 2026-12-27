@@ -289,7 +289,6 @@ describe('a form with a field that can not be drawn', () => {
     ['a dropdown without a box', ({ fields, add }) => fields.push(add({ FT: 'Ch', Ff: 131072, T: T('bare'), V: T('b'), Opt: [T('a'), T('b')] })), { bare: bare('b') }],
     ['a list without a box', ({ fields, add }) => fields.push(add({ FT: 'Ch', T: T('bare'), V: T('b'), Opt: [T('a'), T('b')] })), { bare: bare('b') }],
     ['a box that is half there', ({ fields, add }) => fields.push(add({ FT: 'Tx', T: T('bare'), V: T('kept'), Rect: [0, 0] })), { bare: bare('kept') }],
-    ['a box with a word in it', ({ fields, add }) => fields.push(add({ FT: 'Tx', T: T('bare'), V: T('kept'), Rect: [0, 0, 'Wide', 20] })), { bare: bare('kept') }],
     ['a box that is not there', ({ fields, add, ctx }) => fields.push(add({ FT: 'Tx', T: T('bare'), V: T('kept'), Kids: [ctx.nextRef()] })), { bare: bare('kept') }],
     ['a field without a type', ({ fields, add }) => fields.push(add({ T: T('bare'), V: T('kept') })), { bare: bare('kept') }],
     ['a field that is not there', ({ fields, ctx }) => fields.push(ctx.nextRef()), {}],
@@ -330,17 +329,17 @@ describe('a form with a field that can not be drawn', () => {
     expect(await fieldsOf(await saved())).toEqual({ normal, normal_2: { value: 'by hand', drawn: [true] } });
   });
 
-  /** A field with three boxes. Only the last one is on a page. */
-  const three = ({ fields, add, box, ctx }: Form) => {
+  /** A field with four boxes. The first two don't say where they are, the third isn't there, and the last one is fine. */
+  const several = ({ fields, add, box, ctx }: Form) => {
     const field = ctx.nextRef();
-    const nowhere = add({ Type: 'Annot', Subtype: 'Widget', Parent: field });
-    ctx.assign(field, ctx.obj({ FT: 'Tx', T: T('three'), V: T('everywhere'), DA: T('/Helv 9 Tf 0 g'), Kids: [nowhere, ctx.nextRef(), box({ Parent: field })] }));
+    const odd = [{}, { Rect: [0, 0, 'Wide', 20] }].map((o) => add({ Type: 'Annot', Subtype: 'Widget', Parent: field, ...o }));
+    ctx.assign(field, ctx.obj({ FT: 'Tx', T: T('several'), V: T('everywhere'), DA: T('/Helv 9 Tf 0 g'), Kids: [...odd, ctx.nextRef(), box({ Parent: field })] }));
     fields.push(field);
   };
 
   it('has the boxes drawn that can be, even if another one of the same field can not', async () => {
-    await open(await form(three));
-    expect(await fieldsOf(await saved())).toEqual({ normal, three: { value: 'everywhere', drawn: [false, true] } });
+    await open(await form(several));
+    expect(await fieldsOf(await saved())).toEqual({ normal, several: { value: 'everywhere', drawn: [false, false, true] } });
     const file = await saved({ purpose: 'export', flattenForms: true });
     expect((await view(file))[0].text).toBe(`${TEXT} filled in everywhere`);
     expect(await fieldsOf(file)).toEqual({});
