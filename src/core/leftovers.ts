@@ -218,7 +218,7 @@ class Leftovers {
         const d = this.dict(v);
         if (!d) return true;
         const page = d.get(N('P'));
-        if (page && !this.live.has(page)) d.set(N('P'), ref); // copying a page can leave this on a second copy
+        if (page && !this.live.has(page)) d.set(N('P'), ref); // InkPad 0.4.0 left this on a second copy
         this.events(d, own);
         if (this.leadsAway(d.get(N('Dest')), own)) d.delete(N('Dest'));
         else if (d.has(N('A')) && !this.action(d.get(N('A')), own)) d.delete(N('A'));

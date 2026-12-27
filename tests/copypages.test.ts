@@ -66,7 +66,8 @@ async function book({ ways = WAYS, size = 4, width = 200, change }: { ways?: typ
   // One list of names is written in hex, the other one is of the older kind.
   const place = (i: number) => PDFHexString.of(Buffer.from(`place (${i})`).toString('hex'));
   cat.set(N('Names'), ctx.obj({ Dests: { Kids: all.map((i) => add({ Limits: [place(i), place(i)], Names: [place(i), { D: [pages[i - 1], 'Fit'] }] })) } }));
-  cat.set(N('Dests'), add(Object.fromEntries(all.map((i) => [`old ${i}`, [pages[i - 1], 'Fit']]))));
+  // A name that is in both means the one in the first list.
+  cat.set(N('Dests'), add(Object.fromEntries(all.flatMap((i) => [[`old ${i}`, [pages[i - 1], 'Fit']], [`place (${i})`, [pages[0], 'Fit']]]))));
 
   const link = (on: number, dict: Dict) => {
     const ref = add({ Type: 'Annot', Subtype: 'Link', Rect: [10, 10, 90, 20], P: pages[on - 1], ...dict });
@@ -177,9 +178,9 @@ async function save(images = 0) {
 /** The same pages, `n` times over: once for each way to lead there. */
 const times = (n: number, ...to: number[]) => Array(n).fill(to).flat();
 
-/** Save a page as an image, as if something on it was blacked out. */
-function replaceByImage(page: string) {
-  app.registerExportHook({ id: 'test', pageMode: (p) => (p.id === page ? 'raster' : undefined) });
+/** Save pages as images, as if something on them was blacked out. */
+function replaceByImage(...pages: string[]) {
+  app.registerExportHook({ id: 'test', pageMode: (p) => (pages.includes(p.id) ? 'raster' : undefined) });
   vi.spyOn(proxy, 'render').mockReturnValue({ promise: Promise.resolve(), cancel() {} } as any);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as any);
   // The start of a JPEG of one pixel, which is all pdf-lib reads.
@@ -221,6 +222,33 @@ describe('links on inserted pages', () => {
     for (const page of await view(bytes)) expect(page.links).toEqual(times(4, 1, 2, 3, 4));
   });
 
+  it('come with pages that draw the same as before, also with what they inherit from the page tree', async () => {
+    const source = await book({ change: ({ ctx, cat, get, pages }) => {
+      const form = (draw: string, dict: Dict = {}) => ctx.register(ctx.stream(draw, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 99, 99], ...dict }));
+      const inner = form('0 0 9 9 re f '.repeat(20));
+      const tree = get(cat.get(N('Pages'))!);
+      tree.set(N('Resources'), ctx.obj({ XObject: { Outer: form('/Inner Do', { Resources: { XObject: { Inner: inner } } }) } }));
+      tree.set(N('MediaBox'), ctx.obj([0, 0, 250, 500]));
+      tree.set(N('Rotate'), ctx.obj(90));
+      for (const key of ['Resources', 'MediaBox']) get(pages[2]).delete(N(key));
+      get(pages[2]).set(N('Contents'), ctx.register(ctx.stream('/Outer Do')));
+    } });
+    const read = async (file: Uint8Array, i: number) => {
+      const pdf = await loadPdf(file);
+      const page = await pdf.getPage(i);
+      const found = { box: page.view, turned: page.rotate, drawn: (await page.getOperatorList()).fnArray.length };
+      await pdf.loadingTask.destroy();
+      return found;
+    };
+    const before = await read(source, 3);
+    expect(before).toMatchObject({ box: [0, 0, 250, 500], turned: 90 });
+    expect(before.drawn).toBeGreaterThan(20);
+    await open(await other());
+    await insert(source);
+    expect(await read(await save(), 4)).toEqual(before);
+    expect(await read(await mergeFiles(app, [{ name: 'open.pdf', bytes: source }]), 3)).toEqual(before);
+  });
+
   it('go if their page was not inserted, and the others stay', async () => {
     await open(await other());
     await insert(await book({ ways: [...WAYS, ...RARE_WAYS] }));
@@ -228,6 +256,16 @@ describe('links on inserted pages', () => {
     const pages = await view(await save());
     expect(pages.map((p) => p.width)).toEqual([101, 201, 203, 102]);
     for (const i of [2, 3]) expect(pages[i - 1].links).toEqual(times(7, 2, 3));
+  });
+
+  it('stay if they are on several pages at once, and one of these was not inserted', async () => {
+    await open(await other());
+    await insert(await book({ ways: [], change: ({ link, get, pages }) => {
+      const logo = link(1, { A: { S: 'URI', URI: T('https://example.com') } });
+      for (const page of pages.slice(1)) get(page).set(N('Annots'), get(page).context.obj([logo]));
+    } }));
+    app.store.removePages([id(3)]);
+    expect((await view((await app.exportPdf())!.bytes)).map((p) => p.links.length)).toEqual([8, 1, 1, 1, 8]);
   });
 
   it('lead to the image of a page that was replaced by one', async () => {
@@ -286,11 +324,14 @@ describe('links on inserted pages', () => {
       t.link(1, { Dest: [9, 'Fit'] });
       t.link(1, { Dest: [null, 'Fit'] });
       t.link(1, { Dest: [t.ctx.nextRef(), 'Fit'] });
+      t.link(1, { Subtype: 'Widget', A: { S: 'GoTo', D: T('place (1)') } });
     };
     await open(await other());
     await insert(await book({ change: lost }));
-    const pages = await view(await save());
-    expect(pages[1].links).toEqual(times(2, 2, 3, 4, 5));
+    const file = await save();
+    expect((await view(file))[1].links).toEqual(times(2, 2, 3, 4, 5));
+    const button = (await raw(file)).annots(2).at(-1)!;
+    expect([button.get(N('Subtype')), button.keys().includes(N('A'))]).toEqual([N('Widget'), false]);
   });
 
   it('bring neither tags nor pages along that the other PDF did not show', async () => {
@@ -300,6 +341,7 @@ describe('links on inserted pages', () => {
       const second = ctx.register(get(pages[2]).clone(ctx));
       get(link(1, { Dest: [second, 'Fit'] })).set(N('P'), second);
       get(link(2, { A: { S: 'URI', URI: T('https://example.com') } })).set(N('P'), second);
+      get(pages[1]).set(N('Thumb'), ctx.nextRef()); // an object that isn't there
     } }));
     expect(await app.save()).toBe(true);
     const { objects, pages } = await raw(disk[0]);
@@ -332,12 +374,12 @@ describe('links on duplicated pages', () => {
 
   it('go if they lead to a page that was deleted, and lead to its image if it was replaced', async () => {
     await open(await book());
-    app.store.duplicatePages([id(2)]);
-    app.store.removePages([id(5)]);
-    replaceByImage(id(1));
-    const pages = await view(await save(1));
-    expect(pages.map((p) => p.width)).toEqual([201, 202, 202, 203]);
-    expect(pages.map((p) => p.links)).toEqual([[], times(4, 1, 2, 4), times(4, 1, 3, 4), times(4, 1, 2, 4)]);
+    app.store.duplicatePages([id(1), id(2)]);
+    app.store.removePages([id(6)]);
+    replaceByImage(id(1), id(2));
+    const pages = await view(await save(2));
+    expect(pages.map((p) => p.width)).toEqual([201, 201, 202, 202, 203]);
+    expect(pages.map((p) => p.links)).toEqual([[], [], times(4, 1, 3, 5), times(4, 1, 4, 5), times(4, 1, 3, 5)]);
   });
 
   it('work for inserted pages as well', async () => {
@@ -409,10 +451,12 @@ describe('what is on a page that is not in the file', () => {
 });
 
 describe('articles', () => {
-  /** An article that runs over all pages. */
-  const article = ({ add, get, pages, ctx }: Tools) => {
+  /** An article that runs over all pages, and a link that starts reading it. The first part says which article it is. */
+  const article = ({ add, get, pages, ctx, cat, link }: Tools, says = true) => {
     const thread = add({ Type: 'Thread', I: { Title: T('STORY') } });
-    const parts = pages.map((P, k) => add({ Type: 'Bead', P, R: [0, 0, 9, 9], ...(k ? {} : { T: thread }) }));
+    if (says) link(1, { A: { S: 'Thread', D: thread } });
+    cat.set(N('Threads'), ctx.obj([thread]));
+    const parts = pages.map((P, k) => add({ Type: 'Bead', P, R: [0, 0, 9, 9], ...(says && !k ? { T: thread } : {}) }));
     parts.forEach((part, k) => {
       get(part).set(N('N'), parts[(k + 1) % 4]);
       get(part).set(N('V'), parts[(k + 3) % 4]);
@@ -432,5 +476,13 @@ describe('articles', () => {
     app.store.removePages([id(4)]);
     const less = await raw(await save());
     expect([less.objects('Bead'), less.objects('Thread'), less.pages.filter((p) => p.node.has(N('B'))).length]).toEqual([0, 0, 0]);
+  });
+
+  it('of the open document do the same, even if no part says which article it belongs to', async () => {
+    await open(await book({ change: (t) => article(t, false) }));
+    expect((await raw(await save())).objects('Bead')).toBe(4);
+    app.store.removePages([id(3)]);
+    const { pdf, objects } = await raw(await save());
+    expect([pdf.catalog.has(N('Threads')), objects('Bead'), objects('Thread')]).toEqual([false, 0, 0]);
   });
 });

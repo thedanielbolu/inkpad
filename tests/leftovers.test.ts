@@ -555,6 +555,18 @@ describe('what belongs to the pages that stay keeps working', () => {
     for (const page of pdf.getPages()) for (const a of page.node.Annots()!.asArray()) expect((pdf.context.lookup(a) as PDFDict).get(N('P'))).toBe(page.ref);
   });
 
+  it('for a comment, even if its window or a second copy of its page is not shown', async () => {
+    await open(await book({ change: ({ ctx, get, pages, annot }) => {
+      const note = get(pages[2]).lookup(N('Annots'), PDFArray).get(0);
+      annot(1, { Subtype: 'Popup', Parent: note });
+      // InkPad 0.4.0 wrote such files when a page was inserted.
+      get(note).set(N('P'), ctx.register(get(pages[2]).clone(ctx)));
+    } }));
+    const page = (await PDFDocument.load(await only([3]))).getPage(0);
+    const note = page.node.Annots()!.lookup(0, PDFDict);
+    expect([note.get(N('Subtype')), note.get(N('P'))]).toEqual([N('Highlight'), page.ref]);
+  });
+
   it('for a field of an inserted page, without its boxes on other pages, even if they do not say where they are', async () => {
     await open(await book());
     await app.appendFile({ name: 'other.pdf', bytes: await book({ change: ({ get, pages }) => {
