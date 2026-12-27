@@ -12,6 +12,7 @@ src/
     types.ts           Source, Page, Obj, DocState, TextItem, Rect, OpenedFile
     registry.ts        Extension-point interfaces (Tool, ObjectType, Panel, View, PageLayer, Command, hooks)
     export.ts          PDF writer (pdf-lib) + ExportCtx drawing helpers
+    pagetree.ts        Writes onto each page what it inherits from the page tree
     leftovers.ts       Takes everything out of a file that belongs to pages it no longer has
     garbage.ts         Deletes the PDF objects that nothing needs and numbers the others again
     pdf.ts             pdf.js helpers (load, render, text items)
@@ -129,6 +130,12 @@ be burned into the page (raster pages, or the user chose to flatten). Text rende
 where it was shown. Hooks (`app.registerExportHook`): `beforeExport`, `prepareSource` (decrypt, apply form values),
 `pageMode` ('raster' forces rasterising, e.g. redaction), `rasterPaint`, `decoratePage` (watermarks, headers, OCR
 text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = last).
+
+A page can inherit its fonts and images, its size and its rotation from the nodes above it in the page tree.
+`detachPages` writes all that onto the pages as soon as a file is loaded, so they can go anywhere after that.
+
+pdf-lib is told not to draw form fields when it saves, because one field that it can't draw makes the whole save fail.
+The forms feature draws them in `finalizeDoc`, before all other hooks. A hook that changes a field has to draw it itself.
 
 Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
 saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
