@@ -13,20 +13,20 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-27 by Claude.
 
-- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
-  at the owner's request.
-- `fix/hidden-info-keeps-text` makes Remove Hidden Information work on PDFs with comments from another app. The
-  pages stay text and the comments are really gone. [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) is open
-  and ready to merge when the owner decides. Typecheck, all 400 tests and the build pass.
-- `fix/removed-pages-leave-file` makes sure that nothing of a missing page stays in a file: after Extract, Split, Delete
-  and Replace, and when a page was redacted. [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) is open and ready to
-  merge after PR #7, which it builds on. Typecheck, all 450 tests and the build pass.
-- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, and
-  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6), signatures that survive another save, are open too. The copies
-  of this note on their branches describe them. All four merged together pass typecheck and all 580 tests.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have
-  these fixes yet.
+- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus three fixes
+  from 2026-12-27, all merged at the owner's request. Typecheck, all 469 tests and the build pass.
+  - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
+    from another app. The pages stay text and the comments are really gone.
+  - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
+    after Extract, Split, Delete and Replace, and when a page was redacted.
+  - [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) keeps the signature when a signed PDF is saved again without
+    a change.
+- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open. The copy of this note on
+  `feature/ipad-touch` describes it. It conflicts with `main`, only in this note. Both merged in a scratch copy pass
+  typecheck and all 584 tests.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
+  (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #6. The log entry about that is on `docs/site-update`.
+- Both Mac downloads are linked from the start screen and the README. They don't have the fixes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -41,11 +41,12 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. PR #5, PR #6, PR #7 and PR #8 wait for the owner's decision. Merge PR #7 before PR #8. Apart from that, any order
-   works. Only this note conflicts: keep the log entries of all of them. PR #5's copy still lists Remove Hidden
-   Information under Known problems and Next up. Take that out.
-2. Publish a release with PR #7 and PR #8 soon. The site and Mac 0.4.0 still leave data of missing pages in files. The
-   owner decides whether to tell users. See Known problems.
+1. PR #5 waits for the owner's decision. Resolve the conflict in this note first: keep the log entries of both branches.
+   PR #5's copy still lists Remove Hidden Information under Known problems and Next up, and the lost signature under Known
+   problems. Take those out.
+2. Publish a Mac release with PR #6, PR #7 and PR #8 soon. Mac 0.4.0 still leaves data of missing pages in files, and
+   breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems. The
+   website needs PR #6 too. Ask the owner before running `pages.yml` from `main`.
 3. Take removed comments off the screen as well. See Known problems.
 4. Fix the four smaller problems that turned up on the way: links inside an inserted PDF, what pages inherit, fields
    without a box, and Reduce File Size. See Known problems.
@@ -54,7 +55,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 6. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-7. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release.
+7. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+   about saving signed files in 0.4.0 can go then.
 
 ## Not tested
 
@@ -64,6 +66,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   comments to a tagged PDF the way the PDF standard describes.
 - Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
   what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
+- PDFs signed with Acrobat or another app. Saving was tested with files signed by InkPad, and by a script for the
+  password-protected ones.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
   and IndexedDB storage exhaustion. The settings quota test simulated a failed localStorage write.
 
@@ -92,7 +96,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   that file is opened again.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
-  breaks any signature already in it.
+  breaks any signature already in it. So does saving after a change. The old signature field then stays in the file,
+  unless its page was deleted. InkPad and pdf.js no longer list it when that file is opened later, but other readers may
+  show a broken signature.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
@@ -108,6 +114,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - When a page leaves the file, bookmarks and links to it go too, and bookmarks below one move up. The other pages keep the
   label they had. A tag that spans pages keeps its place, but not its words. Files that keep all pages are written as
   before.
+- A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
+  doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
 - GitHub Pages is public at the owner’s request. Deploy manually with `pages.yml`. Only
   `main` may deploy by default.
@@ -115,6 +123,21 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/keep-signature-on-save` · Merged with PR #7 and PR #8, then into `main`
+
+- Merged `main` into the branch after PR #7 and PR #8 went in. Only this note conflicted. It still called both of them
+  open, so I corrected that.
+- A signed file is handed out before the export gets to clean anything up. So I checked that this never happens when
+  something has to leave the file: a page, hidden information, or the other pages in an extract. Added four tests for it
+  to [certsign-resave.test.ts](tests/certsign-resave.test.ts). I also took out four safeguards one at a time, and a test
+  failed each time.
+- On the merged code: typecheck, 469/469 tests and the build. In the Mac app from source, through its menus: the steps
+  from 2026-12-26 again, and signing after deleting a page. On a signed file: extract a page, remove hidden information,
+  undo, delete the page with the signature, undo. Checked every file with OpenSSL and a search through all its content.
+  Not repeated in a browser.
+- After that, the owner asked to merge PR #6 into `main`. This note already describes `main` with it.
+- Left: the website and a Mac release. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/removed-pages-leave-file` · Missing pages leave the file
 
@@ -155,6 +178,25 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
 - Also on `6d2d2ad`: added comments to 396 PDFs that come with macOS and removed them again. All keep their text, and no
   comment is left. The scripts are not in this repository.
 - Merged with both open pull requests in a scratch copy: typecheck and 530/530 tests.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
+
+### 2026-12-26 · Claude · `fix/keep-signature-on-save` · Signed PDFs keep their signature
+
+- Every save built the file anew, which broke its signatures. A signed PDF, signed here or only opened, is now saved
+  byte for byte while nothing in it changed, in place and as a copy. The new export hook `asIs` does this before
+  anything is built. After an edit, form entry, page change or password change, saving works as before.
+- Also fixed: if the signed file couldn't be reopened after signing, the next save replaced it with an unsigned one.
+  After an edit, the Signatures panel said there were no signatures. It now says that none counts any more, and why.
+- Added 15 tests in [certsign-resave.test.ts](tests/certsign-resave.test.ts). They run the real dialogs, export, pdf.js
+  and qpdf. 14 fail on `main`. The other one checks that adding a password works as before. I also took out seven
+  parts of the fix one at a time, and a test failed each time.
+- On `e4f8afc`: typecheck, 391/391 tests and the build. In the Mac app from source, through its menus: sign, Save,
+  Save As, turn a page, undo, fill in a field, add a password, and save a signed file that was only opened. Checked
+  every file on disk with OpenSSL. The same run on `main` lost the signature at the first save.
+- Also on `e4f8afc`, in a browser: saving to a file handle, as a copy and as a download. After typing in a field and
+  turning a page, I reloaded without saving, restored the draft and undid it. The typed text was still saved. The
+  scripts are not in this repository.
+- Merged with `feature/ipad-touch` in a scratch copy: typecheck and 506/506 tests.
 - Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads

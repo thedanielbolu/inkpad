@@ -44,7 +44,7 @@ See the [release notes and checksums](https://github.com/thedanielbolu/inkpad/re
 
 ### Certificates and saving
 
-InkPad checks whether the signed content has changed. It does not verify the signer's identity against a trusted certificate authority. Saving rewrites the PDF and can invalidate existing signatures. Keep the signed original and finish editing before signing a new copy.
+InkPad checks whether the signed content has changed. It does not verify the signer's identity against a trusted certificate authority. Finish editing before you sign. Saving a signed PDF without a change keeps its signatures, in place or as a copy. Saving it after a change rewrites the file, and they no longer validate. In version 0.4.0 and earlier, every save rewrites the file, so keep a separate copy of the signed original.
 
 ### Privacy and recovery
 
