@@ -11,18 +11,22 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-26 by Claude.
+Last updated 2026-12-27 by Claude.
 
 - `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
-  at the owner's request.
+  at the owner's request. Two fixes followed on 2026-12-27, which no release has yet:
+  - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
+    from another app. The pages stay text and the comments are really gone.
+  - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
+    after Extract, Split, Delete and Replace, and when a page was redacted.
 - `fix/keep-signature-on-save` keeps the signature when a signed PDF is saved again without a change.
-  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) is open and ready to merge when the owner decides.
-  Typecheck, all 391 tests and the build pass.
+  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) is open and ready to merge when the owner decides. `main` is
+  merged into it. Typecheck, all 465 tests and the build pass.
 - [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open too. The copy of this note
-  on `feature/ipad-touch` describes it. Both branches merged together pass typecheck and all 506 tests.
+  on `feature/ipad-touch` describes it. All four merged together passed typecheck and all 580 tests.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have the
-  signature fix yet.
+  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have
+  these fixes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -38,19 +42,29 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Next up
 
 1. PR #5 and PR #6 wait for the owner's decision. The one merged second gets a conflict in this note: keep the log
-   entries of both. PR #5's copy still lists the lost signature under Known problems and Next up. Take that out.
-2. Set up a Developer ID Application certificate with its private key and a `notarytool`
+   entries of both. PR #5's copy still lists the lost signature and Remove Hidden Information under Known problems and
+   Next up. Take both out.
+2. Publish a release with PR #7 and PR #8 soon. The site and Mac 0.4.0 still leave data of missing pages in files. The
+   owner decides whether to tell users. See Known problems.
+3. Take removed comments off the screen as well. See Known problems.
+4. Fix the four smaller problems that turned up on the way: links inside an inserted PDF, what pages inherit, fields
+   without a box, and Reduce File Size. See Known problems.
+5. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-3. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+6. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-4. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+7. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
 
 ## Not tested
 
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
+- Removing comments that Acrobat wrote. Tested with comments from Preview's PDF engine, and with a script that adds
+  comments to a tagged PDF the way the PDF standard describes.
+- Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
+  what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
 - PDFs signed with Acrobat or another app. Saving was tested with files signed by InkPad, and by a script for the
   password-protected ones.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
@@ -66,6 +80,19 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   can keep a draft for the same file at a time.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
+- **Files made with 0.4.0** by extracting, splitting or deleting pages still have data of the missing pages in them,
+  although no viewer shows it. In some PDFs that also goes for images and field values of redacted pages. PR #8 only
+  changes how new files are made. Make those again from the original. If there is none, open the file with PR #8 and save
+  it with Remove Hidden Information.
+- **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author, and
+  form fields that are on no page.
+- **Links inside an inserted PDF** don't work after saving. pdf-lib copies the page they lead to a second time.
+- **Pages that inherit** fonts, images or their size from the middle of the page tree lose them when the PDF is saved.
+  None of the 136 PDFs from macOS is like that.
+- **A form field without a box** makes InkPad save all pages as images, unless pages are left out.
+- **Reduce File Size** deletes what only objects lead to that pdf-lib can't read. `src/core/garbage.ts` handles that.
+- **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
+  that file is opened again.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
   breaks any signature already in it. So does saving after a change. The old signature field then stays in the file.
@@ -82,6 +109,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - Mercury applies to the Mac app only. The web build keeps its own look for now. Open `/?ui=mercury` on
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
+- When a page leaves the file, bookmarks and links to it go too, and bookmarks below one move up. The other pages keep the
+  label they had. A tag that spans pages keeps its place, but not its words. Files that keep all pages are written as
+  before.
 - A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
   doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
@@ -91,6 +121,54 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/keep-signature-on-save` · Merged `main` with PR #7 and PR #8
+
+- Merged `main` into the branch after PR #7 and PR #8 went in. Only this note conflicted. It still called both of them
+  open, so I corrected that.
+- On the merged code: typecheck, 465/465 tests and the build.
+- Left: the owner's decision about PR #6. No deployment, no version change.
+
+### 2026-12-27 · Claude · `fix/removed-pages-leave-file` · Missing pages leave the file
+
+- When a page was deleted, replaced, redacted or left out of an extract, its data could stay in the saved file. Now the
+  export takes such a page out of everything that leads to it and deletes what is left. Two new files in `src/core/`:
+  `leftovers.ts` and `garbage.ts`. They replace three functions in `sanitize.ts`. Edited bookmarks leave missing pages out
+  as well.
+- It goes by what pages draw, not only by references, because many apps write one list of images for all pages. Objects
+  that pdf-lib can't read keep what they lead to.
+- The objects get new numbers after that. Otherwise qpdf rejects small extracts, and setting a password on one fails.
+- Added 49 tests in [leftovers.test.ts](tests/leftovers.test.ts) and one with qpdf. They run the real commands, export and
+  pdf.js. 41 fail without the fix, the others guard what must not change. I also broke 114 parts of it one at a time, and
+  a test failed each time.
+- On `03e3639`: typecheck, 450/450 tests and the build. 473 exports from 112 PDFs that come with macOS, old against new:
+  same operations, text, links, fields and bookmarks, and 313 pages with the same pixels. The same for Remove Hidden
+  Information with 432 PDFs. The scripts are not in this repository.
+- Also on `03e3639`, in the Mac app from source through its menus, with a script answering the file dialogs: extract,
+  split, delete and save, a password on an extract, a redacted page, pages from an inserted PDF, and cleaning files that
+  the code before this made. Checked the files with PDFKit, `qpdf --check` and a search through all their content. One was
+  a tagged PDF.
+- Merged with PR #5, PR #6 and PR #7 in a scratch copy: typecheck and 580/580 tests.
+- Left: the owner's decision, a release, and what Next up and Not tested say. No merge, no deployment, no version change.
+
+### 2026-12-26 · Claude · `fix/hidden-info-keeps-text` · Hidden information goes, text stays
+
+- If a PDF had comments from another app, Remove Hidden Information saved every page as an image, and the comments could
+  still be read in it. The self-check took them for lost content. It now leaves out the kinds of annotations that are
+  removed on purpose and still counts everything else, form fields included.
+- Because the comments really go now, I also fixed where they stayed behind: on pages that are saved as images anyway,
+  such as redacted ones, and in the file through the tags of an accessible PDF, through an action or in an extract
+  without their page. The dialog said “none found” for them and now counts them.
+- Added 24 tests in [protect-sanitize.test.ts](tests/protect-sanitize.test.ts). They run the real command, export and
+  pdf.js. 22 fail on `main`. I also took out 23 parts of the fix one at a time, and a test failed each time.
+- On `6d2d2ad`: typecheck, 400/400 tests and the build. In the Mac app from source, through its menus: save over the
+  original, extract, flatten, compress, a redacted page, a tagged PDF, only attached files, and a page that loses its
+  text on purpose. Checked every file with PDFKit, `qpdf --check` and a scan of all strings and streams. On `main`,
+  saving the first of these files gave images with the comments in them.
+- Also on `6d2d2ad`: added comments to 396 PDFs that come with macOS and removed them again. All keep their text, and no
+  comment is left. The scripts are not in this repository.
+- Merged with both open pull requests in a scratch copy: typecheck and 530/530 tests.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-26 · Claude · `fix/keep-signature-on-save` · Signed PDFs keep their signature
 
