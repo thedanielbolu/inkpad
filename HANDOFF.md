@@ -38,7 +38,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `fix/links-on-inserted-pages` | `src/core/export.ts`, `src/core/leftovers.ts` and their tests: links between inserted and duplicated pages | 2026-12-27 |
+| Claude | `fix/links-on-inserted-pages` | `src/core/leftovers.ts`, a new file `src/core/copypages.ts`, `mergeFiles()` in `src/features/organize/pdfgen.ts`, `tests/leftovers.test.ts`, new tests. In `build()` of `src/core/export.ts` only where pages are copied and where image pages are made | 2026-12-27 |
 
 ## Next up
 
