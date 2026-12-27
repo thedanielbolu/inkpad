@@ -10,7 +10,7 @@ import { Settings2, Signature, Trash2, Plus, FileSignature } from 'lucide-static
 import type { App } from '../../core/app';
 import type { ObjectType, Tool } from '../../core/registry';
 import type { Obj, Page } from '../../core/types';
-import { h, svgEl, toast } from '../../core/ui';
+import { h, svgEl, toast, touchText } from '../../core/ui';
 import { uid } from '../../core/util';
 import { createSignatureDialog, manageSignaturesDialog } from './dialog';
 import { safeColor } from './format';
@@ -332,7 +332,7 @@ export class SignatureTools {
       if (!r.persisted) toast('Your browser’s storage is full, so this one is kept for this session only.', { kind: 'warn' });
     }
     this.arm(kind, sig);
-    if (app.store.isOpen) toast(`Click where you want your ${NOUN[kind].one}, or drag to size it. Press Enter to place it in view.`, { ms: 4500 });
+    if (app.store.isOpen) toast(touchText(`Click where you want your ${NOUN[kind].one}, or drag to size it. Press Enter to place it in view.`), { ms: 4500 });
   }
 
   async manage(kind?: SigKind) {

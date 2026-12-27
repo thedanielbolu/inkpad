@@ -29,6 +29,7 @@
 .comments-pop-replyhead strong { font-size: 12.5px; }
 .comments-pop-replyhead .comments-pop-del { margin-left: auto; width: 22px; height: 22px; opacity: 0; }
 .comments-pop-replyitem:hover .comments-pop-del, .comments-pop-del:focus-visible { opacity: 1; }
+html[data-touch] .comments-pop-replyhead .comments-pop-del { opacity: 1; width: 40px; height: 40px; }
 .comments-pop-replytext { white-space: pre-wrap; word-break: break-word; }
 .comments-pop-replybox { display: flex; gap: 6px; align-items: flex-end; }
 .comments-pop-reply { flex: 1; }
