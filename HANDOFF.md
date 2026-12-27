@@ -38,7 +38,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `fix/saving-loses-nothing` | `src/features/forms/pdfout.ts`, `optimize.ts` and `compress.ts` in `src/features/convert/`, `src/core/garbage.ts`, a new file in `src/core/`, new tests. Only two places in `build()` of `src/core/export.ts`: where the pages are taken out of the page tree, and `out.save()` | 2026-12-27 |
+| Claude | `fix/saving-loses-nothing` | A new file `src/core/pagetree.ts`, `src/core/garbage.ts`, `src/features/forms/pdfout.ts`, `optimize.ts` and `compress.ts` in `src/features/convert/`, new tests. In `build()` of `src/core/export.ts` only where a file is loaded, and `out.save()` | 2026-12-27 |
 
 ## Next up
 
