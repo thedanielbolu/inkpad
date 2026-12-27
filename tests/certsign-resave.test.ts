@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { P12Signer } from '@signpdf/signer-p12';
 import { SignPdf } from '@signpdf/signpdf';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFRawStream, StandardFonts, decodePDFRawStream } from 'pdf-lib';
 import { App } from '../src/core/app';
 import type { OpenedFile } from '../src/core/types';
 import certsign from '../src/features/certsign';
@@ -33,6 +33,7 @@ const building = vi.fn();
 
 async function contract(o = {}) {
   const doc = await PDFDocument.create();
+  doc.setSubject('Internal draft');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (let i = 1; i <= 2; i++) doc.addPage([612, 792]).drawText(`Page ${i} of a contract`, { x: 72, y: 700, size: 18, font });
   doc.getForm().createTextField('Name').addToPage(doc.getPage(0), { x: 72, y: 500, width: 200, height: 24 });
@@ -121,9 +122,16 @@ async function sign(again = false) {
   await done;
 }
 
+const pages = () => app.store.pages.map((p) => p.id);
 const last = () => disk[disk.length - 1].bytes;
 const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
 const statuses = async (bytes = last()) => (await validateSignatures(bytes)).map((r) => r.status);
+/** True if a text was drawn on a page and is in the file, even if no viewer shows it. */
+async function holds(text: string, bytes = last()) {
+  const { context } = await PDFDocument.load(bytes, { updateMetadata: false });
+  const drawn = Buffer.from(text).toString('hex').toUpperCase();
+  return context.enumerateIndirectObjects().some(([, o]) => o instanceof PDFRawStream && Buffer.from(decodePDFRawStream(o).decode()).toString('latin1').includes(drawn));
+}
 const shows = (text: string) => vi.waitFor(() => expect(panel.textContent).toContain(text));
 const toasts = () => [...document.querySelectorAll('.ui-toast > span')].map((t) => t.textContent!);
 const clearToasts = () => document.querySelectorAll('.ui-toast').forEach((el) => el.remove());
@@ -184,20 +192,25 @@ describe('saving a signed PDF without a change', () => {
 });
 
 describe('saving a signed PDF after a change', () => {
-  const pages = () => app.store.pages.map((p) => p.id);
   const saved = () => PDFDocument.load(last(), { updateMetadata: false });
   const lost = 'This document has no digital signatures that still count, because it was changed after it was signed.';
 
   it.each<[string, () => unknown, () => Promise<unknown>]>([
     ['an item was added', () => app.store.addObj(pages()[0], { type: 'box', x: 10, y: 10, w: 50, h: 50 }), async () => (await saved()).getPage(0).node.normalizedEntries().Contents!.size() > 1],
     ['a page was turned', () => app.store.rotatePages([pages()[0]], 90), async () => (await saved()).getPage(0).getRotation().angle === 90],
-    ['a page was removed', () => app.store.removePages([pages()[1]]), async () => (await saved()).getPageCount() === 1],
+    ['a page was removed', () => app.store.removePages([pages()[1]]), async () => (await saved()).getPageCount() === 1 && !(await holds('Page 2 of'))],
+    ['the page with the signature was removed', () => app.store.removePages([pages()[0]]), async () => !(await saved()).getForm().getFields().length && !(await holds('Page 1 of'))],
     ['a page was copied', () => app.store.duplicatePages([pages()[1]]), async () => (await saved()).getPageCount() === 3],
     ['the title was changed', () => app.store.setMeta({ title: 'Final contract' }), async () => (await saved()).getTitle() === 'Final contract'],
+    ['hidden information was removed', async () => {
+      const asked = app.run('sanitize');
+      await answer('Remove Hidden Information', 'Remove');
+      await asked;
+    }, async () => !(await saved()).getSubject()],
   ])('writes the change when %s, and the signed file again once it is undone', async (_what, edit, written) => {
     await open(signed);
     await shows('The signature is valid.');
-    edit();
+    await edit();
     await app.save();
     expect(building).toHaveBeenCalledOnce();
     expect(await written()).toBe(true);
@@ -239,6 +252,28 @@ describe('saving a signed PDF after a change', () => {
     expect((await PDFDocument.load((await qpdfDecrypt(last(), PASSWORD))!)).getPageCount()).toBe(2);
     expect(await statuses()).not.toContain('valid');
     await shows('The signature is not valid.');
+  }, 60000);
+});
+
+describe('what has to leave a file', () => {
+  it('leaves nothing of a removed page in the file that is signed', async () => {
+    await open(await contract());
+    app.store.removePages([pages()[1]]);
+    await sign();
+    await app.save();
+    expect(await statuses()).toEqual(['valid']);
+    expect(await holds('Page 1 of')).toBe(true);
+    expect(await holds('Page 2 of')).toBe(false);
+    expect(same(last(), disk[0].bytes)).toBe(true);
+  }, 60000);
+
+  it('does not write the whole signed file for some of its pages or for a flattened copy', async () => {
+    await open(signed);
+    const some = (await app.exportPdf({ pageIds: [pages()[1]] }))!.bytes;
+    expect(await holds('Page 1 of', some)).toBe(false);
+    expect(await holds('Page 2 of', some)).toBe(true);
+    const flat = (await app.exportPdf({ purpose: 'export', flattenForms: true }))!.bytes;
+    expect((await PDFDocument.load(flat)).getForm().getFields()).toEqual([]);
   }, 60000);
 });
 

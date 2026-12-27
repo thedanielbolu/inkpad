@@ -21,7 +21,7 @@ Last updated 2026-12-27 by Claude.
     after Extract, Split, Delete and Replace, and when a page was redacted.
 - `fix/keep-signature-on-save` keeps the signature when a signed PDF is saved again without a change.
   [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) is open and ready to merge when the owner decides. `main` is
-  merged into it. Typecheck, all 465 tests and the build pass.
+  merged into it. Typecheck, all 469 tests and the build pass.
 - [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open too. The copy of this note
   on `feature/ipad-touch` describes it. All four merged together passed typecheck and all 580 tests.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
@@ -42,8 +42,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Next up
 
 1. PR #5 and PR #6 wait for the owner's decision. The one merged second gets a conflict in this note: keep the log
-   entries of both. PR #5's copy still lists the lost signature and Remove Hidden Information under Known problems and
-   Next up. Take both out.
+   entries of both. PR #5's copy still lists Remove Hidden Information under Known problems and Next up, and the lost
+   signature under Known problems. Take those out.
 2. Publish a release with PR #7 and PR #8 soon. The site and Mac 0.4.0 still leave data of missing pages in files. The
    owner decides whether to tell users. See Known problems.
 3. Take removed comments off the screen as well. See Known problems.
@@ -95,8 +95,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   that file is opened again.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
-  breaks any signature already in it. So does saving after a change. The old signature field then stays in the file.
-  InkPad and pdf.js no longer list it when that file is opened later, but other readers may show a broken signature.
+  breaks any signature already in it. So does saving after a change. The old signature field then stays in the file,
+  unless its page was deleted. InkPad and pdf.js no longer list it when that file is opened later, but other readers may
+  show a broken signature.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
@@ -126,7 +127,14 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
 
 - Merged `main` into the branch after PR #7 and PR #8 went in. Only this note conflicted. It still called both of them
   open, so I corrected that.
-- On the merged code: typecheck, 465/465 tests and the build.
+- A signed file is handed out before the export gets to clean anything up. So I checked that this never happens when
+  something has to leave the file: a page, hidden information, or the other pages in an extract. Added four tests for it
+  to [certsign-resave.test.ts](tests/certsign-resave.test.ts). I also took out four safeguards one at a time, and a test
+  failed each time.
+- On the merged code: typecheck, 469/469 tests and the build. In the Mac app from source, through its menus: the steps
+  from 2026-12-26 again, and signing after deleting a page. On a signed file: extract a page, remove hidden information,
+  undo, delete the page with the signature, undo. Checked every file with OpenSSL and a search through all its content.
+  Not repeated in a browser.
 - Left: the owner's decision about PR #6. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/removed-pages-leave-file` · Missing pages leave the file
