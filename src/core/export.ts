@@ -4,7 +4,7 @@
  * Strategy
  *  - The primary source is loaded and modified in place, so its forms, bookmarks, metadata and
  *    links survive. Pages from other sources are copied in. Pages are re-ordered, rotated, duplicated
- *    and removed to match the working document.
+ *    and removed to match the working document. Nothing of removed pages stays (leftovers.ts).
  *  - Encrypted sources that no `prepareSource` hook could decrypt, pages a hook marks as 'raster'
  *    (e.g. redaction), and `rasterAll` exports are rendered by pdf.js and embedded as images.
  *  - Each object's ObjectType.export() draws it; then `decoratePage`, `finalizeDoc` and
@@ -26,6 +26,8 @@ import {
   type RGB,
 } from 'pdf-lib';
 import type { App } from './app';
+import { renumber } from './garbage';
+import { removeLeftovers } from './leftovers';
 import { countOperators, loadPdf, pdfjs, renderPageCanvas } from './pdf';
 import type { Page, Source } from './types';
 import { dataUrlToBytes, hexToRgb01 } from './util';
@@ -49,6 +51,8 @@ export interface ExportOptions {
    * self-check doesn't miss them, and pages saved as images don't show them.
    */
   removedAnnotations?: (subtype: string) => boolean;
+  /** Set by a hook that takes something out of the document: delete what nothing needs any more. */
+  cleanUp?: boolean;
   onProgress?: (fraction: number, text?: string) => void;
   /** Free-form options for features. */
   [key: string]: any;
@@ -356,6 +360,11 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
     }
   }
   for (const e of entries) if (e.pdfPage) e.srcRot = e.pdfPage.getRotation().angle;
+  // Are there pages that won't be in the file themselves? They were deleted, not asked for, or are replaced by images.
+  const leftOut = [...loaded].some(([id, doc]) => {
+    const kept = new Set(entries.filter((e) => e.page.src === id && e.pdfPage).map((e) => e.page.index));
+    return !!doc && kept.size < doc.getPageCount();
+  });
 
   // 4. Rebuild the page tree in the new order.
   for (let i = out.getPageCount() - 1; i >= 0; i--) out.removePage(i);
@@ -410,8 +419,17 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
   out.setProducer('InkPad');
   out.setModificationDate(new Date());
   for (const hk of hooks) await hk.finalizeDoc?.(out, opts, app);
+
+  // 6. Leave nothing behind of pages that aren't in the file. After this, the document can only be saved.
+  const cleanUp = leftOut || !!opts.cleanUp;
+  if (cleanUp) {
+    await out.flush(); // until then, new fonts and images are not among the objects
+    const now = entries.map((e) => (primaryDoc && e.page.src === primaryId ? e.page.index : undefined));
+    removeLeftovers(out, originals.map((p) => p.ref), now, leftOut);
+    renumber(out);
+  }
   progress(1, 'Writing file');
-  return out.save({ useObjectStreams: true });
+  return out.save({ useObjectStreams: true, updateFieldAppearances: !cleanUp });
 }
 
 async function makeCtx(

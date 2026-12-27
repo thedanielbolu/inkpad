@@ -12,6 +12,8 @@ src/
     types.ts           Source, Page, Obj, DocState, TextItem, Rect, OpenedFile
     registry.ts        Extension-point interfaces (Tool, ObjectType, Panel, View, PageLayer, Command, hooks)
     export.ts          PDF writer (pdf-lib) + ExportCtx drawing helpers
+    leftovers.ts       Takes everything out of a file that belongs to pages it no longer has
+    garbage.ts         Deletes the PDF objects that nothing needs and numbers the others again
     pdf.ts             pdf.js helpers (load, render, text items)
     platform.ts        Desktop vs web file access (dialogs, save, recent files)
     ui.ts              UI kit: h(), toast, dialog, confirmDialog, promptDialog, formDialog, contextMenu, progress
@@ -131,6 +133,12 @@ text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = l
 Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
 saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
 `beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead.
+
+pdf-lib writes every object it holds, so taking a page out of the document doesn't take it out of the file. When a page
+is missing, or was replaced by an image of it, `removeLeftovers` runs after the last `finalizeDoc` hook. It takes the
+page out of bookmarks, links, form fields, tags, page labels, layers and lists of fonts and images that pages share, and
+deletes what is left of it. A hook that takes something else out of the document has to set `opts.cleanUp`. Otherwise
+that stays in the file as well. Files that keep all their pages are written as they are.
 
 ## Modes and command ids
 

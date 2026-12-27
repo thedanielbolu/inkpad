@@ -5,11 +5,10 @@
  * chosen options in `extras.protect.sanitize`; every later save then strips document metadata (Info +
  * XMP), attachments, JavaScript and automatic actions, comments and bookmarks in `finalizeDoc`.
  *
- * Because pdf-lib writes every object it holds, even ones nothing refers to, the same hook also
- * blanks original pages that were replaced (redacted pages are re-created as images) and deletes all
- * unreachable objects, so removed content does not linger in the file.
+ * pdf-lib writes every object it holds, even ones nothing refers to. So the hook also asks the export to clean up
+ * after it (core/leftovers.ts). The same clean-up takes care of redacted pages, whose originals are replaced by images.
  */
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef, PDFStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef } from 'pdf-lib';
 import type { App } from '../../core/app';
 import type { ExportOptions } from '../../core/export';
 import { getPdfPage } from '../../core/pdf';
@@ -216,108 +215,6 @@ const isPageDict = (d: PDFDict) => {
   return t instanceof PDFName && t.toString() === '/Page';
 };
 
-/**
- * Remove form fields whose widgets sat only on pages that are no longer in the page tree (redacted
- * pages are re-created as images, so their fields would otherwise keep their values in /AcroForm).
- * Unlike /P-based pruning this also catches widgets without /P: a widget counts as gone when it is in
- * no live page's /Annots and either a removed page listed it or its /P names a removed page. Fields
- * that were never on any page are left alone. Run it before blankOrphanPages (which clears /Annots).
- */
-export function pruneRemovedPageFields(pdf: PDFDocument): number {
-  const acro = lookupDict(pdf, pdf.catalog.get(N('AcroForm')));
-  const fields = acro ? lookupArray(pdf, acro.get(N('Fields'))) : undefined;
-  if (!acro || !fields) return 0;
-  const livePages = new Set<PDFObject>(pdf.getPages().map((p) => p.ref));
-  const annotsOf = (d: PDFDict) => lookupArray(pdf, d.get(N('Annots')))?.asArray() ?? [];
-  const liveAnnots = new Set<PDFObject>();
-  for (const p of pdf.getPages()) for (const a of annotsOf(p.node)) liveAnnots.add(a);
-  const removedPages = new Set<PDFObject>();
-  const removedAnnots = new Set<PDFObject>();
-  for (const [ref, obj] of pdf.context.enumerateIndirectObjects()) {
-    if (livePages.has(ref) || !(obj instanceof PDFDict) || !isPageDict(obj)) continue;
-    removedPages.add(ref);
-    for (const a of annotsOf(obj)) removedAnnots.add(a);
-  }
-  if (!removedPages.size) return 0;
-  const gone = (v: PDFObject, d: PDFDict) => {
-    if (liveAnnots.has(v) || liveAnnots.has(d)) return false;
-    const p = d.get(N('P'));
-    return removedAnnots.has(v) || removedAnnots.has(d) || (!!p && removedPages.has(p));
-  };
-  const dropped = new Set<PDFObject>();
-  const seen = new Set<PDFObject>();
-  /** Prune a /Fields or /Kids array; true when it had entries and all of them went. */
-  const prune = (arr: PDFArray): boolean => {
-    const items = arr.asArray();
-    if (!items.length) return false;
-    for (let i = items.length - 1; i >= 0; i--) {
-      const v = items[i];
-      const d = lookupDict(pdf, v);
-      if (!d || seen.has(v)) continue;
-      seen.add(v);
-      const kids = lookupArray(pdf, d.get(N('Kids')));
-      const remove = kids && kids.size() ? prune(kids) : gone(v, d);
-      if (remove) {
-        arr.remove(i);
-        dropped.add(v);
-      }
-    }
-    return arr.size() === 0;
-  };
-  prune(fields);
-  if (!dropped.size) return 0;
-  const co = lookupArray(pdf, acro.get(N('CO')));
-  if (co) for (let i = co.size() - 1; i >= 0; i--) if (dropped.has(co.get(i))) co.remove(i);
-  return dropped.size;
-}
-
-/** Empty every /Page object that is no longer in the page tree (e.g. originals replaced by redacted images). */
-export function blankOrphanPages(pdf: PDFDocument): number {
-  const live = new Set(pdf.getPages().map((p) => p.ref));
-  let n = 0;
-  for (const [ref, obj] of pdf.context.enumerateIndirectObjects()) {
-    if (live.has(ref) || !(obj instanceof PDFDict)) continue;
-    const type = obj.get(N('Type'));
-    if (!(type instanceof PDFName) || type.toString() !== '/Page') continue;
-    for (const k of ['Contents', 'Resources', 'Annots', 'Thumb', 'Metadata', 'PieceInfo', 'B', 'StructParents', 'AA', 'AF']) obj.delete(N(k));
-    obj.set(N('Resources'), pdf.context.obj({}));
-    n++;
-  }
-  return n;
-}
-
-/** Delete every indirect object that cannot be reached from the trailer. Returns how many were removed. */
-export function collectGarbage(pdf: PDFDocument): number {
-  const ctx = pdf.context;
-  const reached = new Set<PDFRef>();
-  const stack: PDFObject[] = [];
-  const t = ctx.trailerInfo as Record<string, any>;
-  for (const k of ['Root', 'Info', 'Encrypt', 'ID']) if (t[k]) stack.push(t[k]);
-  while (stack.length) {
-    const o = stack.pop()!;
-    if (o instanceof PDFRef) {
-      if (reached.has(o)) continue;
-      reached.add(o);
-      const v = ctx.lookup(o);
-      if (v) stack.push(v);
-    } else if (o instanceof PDFDict) {
-      for (const v of o.values()) stack.push(v);
-    } else if (o instanceof PDFArray) {
-      for (const v of o.asArray()) stack.push(v);
-    } else if (o instanceof PDFStream) {
-      stack.push(o.dict);
-    }
-  }
-  let removed = 0;
-  for (const [ref] of ctx.enumerateIndirectObjects()) {
-    if (!reached.has(ref)) {
-      ctx.delete(ref);
-      removed++;
-    }
-  }
-  return removed;
-}
-
 /** beforeExport hook: say which annotations will be gone, for the self-check and for pages saved as images. */
 export function announceRemovals(opts: ExportOptions, app: App) {
   const s = sanitizeOptions(app);
@@ -329,16 +226,14 @@ export function finalizeProtect(pdf: PDFDocument, opts: ExportOptions, app: App)
   const pages = opts.pageIds ? opts.pageIds.map((id) => app.store.page(id)).filter((p): p is NonNullable<typeof p> => !!p) : app.store.pages;
   const redacted = pages.some(pageHasApplied);
   const s = sanitizeOptions(app);
-  if (s) sanitizePdf(pdf, s, new Set(app.store.allObjs().map((o) => o.id.replace(/[^\w.:-]/g, '_'))));
+  if (s) {
+    sanitizePdf(pdf, s, new Set(app.store.allObjs().map((o) => o.id.replace(/[^\w.:-]/g, '_'))));
+    opts.cleanUp = true;
+  }
   if (redacted) {
     // Tagged-PDF structure can carry /ActualText and /Alt copies of redacted text.
     pdf.catalog.delete(N('StructTreeRoot'));
     pdf.catalog.delete(N('MarkInfo'));
-  }
-  if (redacted || s) {
-    pruneRemovedPageFields(pdf);
-    blankOrphanPages(pdf);
-    collectGarbage(pdf);
   }
 }
 

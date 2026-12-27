@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
+  ALL_PERMISSIONS,
   configureQpdf,
   qpdfCopyEncryption,
   qpdfDecrypt,
@@ -12,6 +13,8 @@ import {
   runQpdf,
 } from '../src/features/protect/qpdf';
 import { App } from '../src/core/app';
+import { renumber } from '../src/core/garbage';
+import { removeLeftovers } from '../src/core/leftovers';
 import feature from '../src/features/protect';
 import { securityState } from '../src/features/protect/security';
 
@@ -87,6 +90,21 @@ describe('qpdf encrypt / decrypt', () => {
     const dec = await qpdfDecrypt(enc, '');
     expect((await PDFDocument.load(dec!)).isEncrypted).toBe(false);
     expect((globalThis as any).process?.exitCode ?? 0).toBe(0);
+  });
+
+  it('protects a page taken out of a long document', async (ctx) => {
+    if (!available) return ctx.skip();
+    const pdf = await PDFDocument.load(await samplePdf());
+    for (let i = 0; i < 5000; i++) pdf.context.register(pdf.context.obj({ Nothing: i }));
+    const before = pdf.getPages().map((p) => p.ref);
+    pdf.addPage([300, 300]); // the last one, with a high number
+    pdf.removePage(0);
+    removeLeftovers(pdf, before, [1, undefined]);
+    // qpdf takes high numbers in a small file for a mistake.
+    await expect(pdf.save().then((bytes) => qpdfEncrypt(bytes, { user: '', owner: 'o', bits: 256, perms: ALL_PERMISSIONS }))).rejects.toThrow();
+    renumber(pdf);
+    const enc = await qpdfEncrypt(await pdf.save(), { user: '', owner: 'o', bits: 256, perms: ALL_PERMISSIONS });
+    expect((await PDFDocument.load((await qpdfDecrypt(enc, ''))!)).getPageCount()).toBe(2);
   });
 
   it('decrypts protected sources and re-applies the original protection only on save', async (ctx) => {

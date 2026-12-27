@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
+import { collectGarbage } from '../src/core/garbage';
+import { removeLeftovers } from '../src/core/leftovers';
 import feature from '../src/features/protect';
 import type { Page, TextItem } from '../src/core/types';
 import { compileQuery, luhnValid, matchItems, matchString, type CompiledQuery } from '../src/features/protect/patterns';
 import { contrastColor, coveredBy, fitOverlay, padTextRect, pixelBox, textWidth1 } from '../src/features/protect/geom';
 import { REDACT, paintRedactions, __test } from '../src/features/protect/redact';
-import { blankOrphanPages, collectGarbage, sanitizePdf } from '../src/features/protect/sanitize';
+import { sanitizePdf } from '../src/features/protect/sanitize';
 import { encryptArgs, parseShowEncryption, permsFromFlags, ALL_PERMISSIONS } from '../src/features/protect/qpdf';
 
 const q = (mode: string, text = '', o: { matchCase?: boolean; wholeWords?: boolean } = {}) => {
@@ -184,7 +186,7 @@ describe('sanitize and clean-up', () => {
     expect(back.catalog.get(PDFName.of('Outlines'))).toBeUndefined();
   });
 
-  it('blanks replaced pages and drops unreachable objects', async () => {
+  it('drops replaced pages and everything on them', async () => {
     const pdf = await PDFDocument.create();
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const p1 = pdf.addPage([200, 200]);
@@ -193,10 +195,10 @@ describe('sanitize and clean-up', () => {
     const saved = await PDFDocument.load(await pdf.save());
     const old = saved.getPage(0);
     const contents = old.node.get(PDFName.of('Contents'))!;
+    const before = saved.getPages().map((p) => p.ref);
     saved.removePage(0);
-    saved.addPage([200, 200]);
-    expect(blankOrphanPages(saved)).toBe(1);
-    expect(collectGarbage(saved)).toBeGreaterThan(0);
+    saved.insertPage(0, [200, 200]);
+    removeLeftovers(saved, before, [0, 1]);
     const again = await PDFDocument.load(await saved.save({ useObjectStreams: false }));
     expect(again.getPageCount()).toBe(2);
     const ref = contents as any;
