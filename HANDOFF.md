@@ -38,6 +38,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/media-of-missing-pages` | `src/features/protect/sanitize.ts`, a new file `tests/leftovers-media.test.ts`. In `src/core/leftovers.ts` only what buttons and other actions do, and the document's lists of files, videos and icons, once `fix/links-on-inserted-pages` agrees | 2026-12-27 |
 
 ## Next up
 
