@@ -128,6 +128,10 @@ where it was shown. Hooks (`app.registerExportHook`): `beforeExport`, `prepareSo
 `pageMode` ('raster' forces rasterising, e.g. redaction), `rasterPaint`, `decoratePage` (watermarks, headers, OCR
 text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = last).
 
+Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
+saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
+`beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead.
+
 ## Modes and command ids
 
 Modes: `view`, `comment`, `fill`, `edit`, `organize` (shows view `organize`), `protect`, `tools`.

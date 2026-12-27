@@ -14,7 +14,7 @@ import { BrushCleaning, Eraser, Lock, LockOpen, SquareDashed, TextSearch } from 
 import type { App } from '../../core/app';
 import type { Feature } from '../../core/registry';
 import { applyRedactions, installRedaction, markedObjs, MARK_TOOL } from './redact';
-import { finalizeProtect, openSanitize } from './sanitize';
+import { announceRemovals, finalizeProtect, openSanitize } from './sanitize';
 import { openRedactSearch } from './search';
 import { installSecurity, openProtectDialog, protectedOnSave, removePassword } from './security';
 import './style.css';
@@ -32,7 +32,12 @@ const feature: Feature = {
     installSecurity(app);
     // Last document hook (after outlines, form and signature placeholders) so its unreachable-object
     // sweep sees the final object graph. Encryption is a postProcess hook and is unaffected.
-    app.registerExportHook({ id: 'protect-clean', order: 2000, finalizeDoc: (pdf, opts, a) => finalizeProtect(pdf, opts, a) });
+    app.registerExportHook({
+      id: 'protect-clean',
+      order: 2000,
+      beforeExport: (opts, a) => announceRemovals(opts, a),
+      finalizeDoc: (pdf, opts, a) => finalizeProtect(pdf, opts, a),
+    });
 
     // ---------------------------------------------------------------- commands (desktop menu ids)
     app.registerCommand({

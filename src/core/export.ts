@@ -44,6 +44,11 @@ export interface ExportOptions {
   skipPostProcess?: boolean;
   /** Skip the self-check. */
   skipVerify?: boolean;
+  /**
+   * Set by a hook that takes annotations out on purpose: true for their subtypes ('Highlight', 'Stamp'...). Then the
+   * self-check doesn't miss them, and pages saved as images don't show them.
+   */
+  removedAnnotations?: (subtype: string) => boolean;
   onProgress?: (fraction: number, text?: string) => void;
   /** Free-form options for features. */
   [key: string]: any;
@@ -367,7 +372,7 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
       out.addPage(e.pdfPage);
       e.pdfPage.setRotation(degrees((((e.srcRot + e.page.rotate) % 360) + 360) % 360));
     } else {
-      const canvas = await renderPageCanvas(src, e.page.index, rasterScale, { annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE });
+      const canvas = await renderPageCanvas(src, e.page.index, rasterScale, { annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE, leaveOut: opts.removedAnnotations });
       const ctx2d = canvas.getContext('2d')!;
       for (const hk of hooks) await hk.rasterPaint?.(e.page, ctx2d, rasterScale, opts, app);
       const blob: Blob = await new Promise((r) => canvas.toBlob((b) => r(b!), 'image/jpeg', 0.9));
@@ -614,7 +619,7 @@ async function verify(app: App, opts: ExportOptions, bytes: Uint8Array, rasterId
       const p = pages[i];
       if (rasterIds.has(p.id)) continue;
       const src = app.store.source(p.src);
-      const [a, b] = await Promise.all([countOperators(src.pdf, p.index), countOperators(doc, i)]);
+      const [a, b] = await Promise.all([countOperators(src.pdf, p.index, opts.removedAnnotations), countOperators(doc, i, opts.removedAnnotations)]);
       if (b + 2 < a) {
         console.warn(`[inkpad] verify: page ${i + 1} lost content (${b} < ${a})`);
         return false;

@@ -80,9 +80,27 @@ export async function getViewport(src: Source, index: number, scale = 1): Promis
 export interface RenderOptions {
   /** pdfjs.AnnotationMode value. Default ENABLE (annotation appearances drawn on the canvas). */
   annotationMode?: number;
+  /** Annotations not to draw: true for their subtypes ('Highlight', 'Stamp'...). */
+  leaveOut?: (subtype: string) => boolean;
   background?: string;
   /** Cancel signal. */
   signal?: AbortSignal;
+}
+
+/**
+ * A filter for the operators of a page that skips what some annotations draw. Ask it about every operator in order,
+ * since an annotation's own operators sit between a begin and an end.
+ */
+async function withoutAnnotations(page: PDFPageProxy, leaveOut: (subtype: string) => boolean) {
+  const { beginAnnotation, endAnnotation } = pdfjs.OPS;
+  const ids = new Set((await page.getAnnotations()).filter((a) => leaveOut(a.subtype)).map((a) => a.id));
+  let skip = false;
+  return (i: number, { fnArray, argsArray }: { fnArray: number[]; argsArray: any[] }): boolean => {
+    if (fnArray[i] === beginAnnotation) skip = ids.has(argsArray[i][0]);
+    const use = !skip;
+    if (fnArray[i] === endAnnotation) skip = false;
+    return use;
+  };
 }
 
 /**
@@ -99,6 +117,7 @@ export async function renderToCanvas(src: Source, index: number, canvas: HTMLCan
     viewport,
     annotationMode: opts.annotationMode ?? pdfjs.AnnotationMode.ENABLE,
     background: opts.background ?? 'white',
+    operationsFilter: opts.leaveOut && (await withoutAnnotations(page, opts.leaveOut)),
   } as any);
   const onAbort = () => task.cancel();
   opts.signal?.addEventListener('abort', onAbort);
@@ -168,9 +187,17 @@ export function getPdfTextItems(src: Source, index: number): Promise<TextItem[]>
   return p;
 }
 
-/** Number of drawing operators on a page; used to sanity-check exports. */
-export async function countOperators(pdf: PDFDocumentProxy, index: number): Promise<number> {
+/**
+ * Number of drawing operators on a page; used to sanity-check exports. Annotations count with what they draw, except
+ * for the subtypes ('Highlight', 'Stamp'...) that `leaveOut` returns true for.
+ */
+export async function countOperators(pdf: PDFDocumentProxy, index: number, leaveOut?: (subtype: string) => boolean): Promise<number> {
   const page = await pdf.getPage(index + 1);
   const ops = await page.getOperatorList();
-  return ops.fnArray.length;
+  if (!leaveOut) return ops.fnArray.length;
+  const uses = await withoutAnnotations(page, leaveOut);
+  // An annotation on a layer sits between two marks of its own. Marks draw nothing, so here none of them count.
+  const { beginMarkedContent, beginMarkedContentProps, endMarkedContent } = pdfjs.OPS;
+  const marks = new Set([beginMarkedContent, beginMarkedContentProps, endMarkedContent]);
+  return ops.fnArray.filter((fn, i) => uses(i, ops) && !marks.has(fn)).length;
 }

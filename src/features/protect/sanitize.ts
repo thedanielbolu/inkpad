@@ -12,6 +12,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef, PDFStream } from 'pdf-lib';
 import type { App } from '../../core/app';
 import type { ExportOptions } from '../../core/export';
+import { getPdfPage } from '../../core/pdf';
 import { h } from '../../core/ui';
 import { pageHasApplied } from './redact';
 
@@ -27,7 +28,7 @@ export const SANITIZE_LABELS: Record<keyof SanitizeOptions, { label: string; hel
   metadata: { label: 'Metadata', help: 'Title, author, subject, keywords, creator, dates and XMP metadata.' },
   attachments: { label: 'Attached files', help: 'Files embedded in the PDF.' },
   scripts: { label: 'JavaScript and actions', help: 'Scripts, actions that run on open or on events, and form submission.' },
-  comments: { label: 'Comments and markups', help: 'Notes, highlights, drawings and other annotations (links and form fields stay).' },
+  comments: { label: 'Comments and markups', help: 'Notes, highlights, drawings, stamps and other annotations (links and form fields stay).' },
   bookmarks: { label: 'Bookmarks', help: 'The document outline.' },
 };
 
@@ -49,7 +50,9 @@ function lookupArray(pdf: PDFDocument, v: PDFObject | undefined): PDFArray | und
   return o instanceof PDFArray ? o : undefined;
 }
 
-const KEEP_ANNOTS = new Set(['/Link', '/Widget']);
+/** What the boxes for comments and attached files take off the pages, by annotation subtype. */
+const isComment = (subtype: string) => subtype !== 'Link' && subtype !== 'Widget';
+const isAttachment = (subtype: string) => subtype === 'FileAttachment';
 const BAD_ACTIONS = new Set(['/JavaScript', '/Launch', '/SubmitForm', '/ImportData', '/Rendition', '/GoToE', '/RichMediaExecute']);
 
 function actionIsBad(pdf: PDFDocument, a: PDFObject | undefined): boolean {
@@ -69,6 +72,24 @@ function annotName(d: PDFDict): string {
     return nm && typeof nm.decodeText === 'function' ? String(nm.decodeText()) : '';
   } catch {
     return '';
+  }
+}
+
+/**
+ * Take removed annotations out of the tags of an accessible PDF, which point to them. A tag that held nothing else
+ * only keeps its place, because its alternative text can say the same as the comment.
+ */
+function untag(pdf: PDFDocument, gone: Set<PDFObject>) {
+  const place = new Set(['Type', 'S', 'P', 'Pg'].map(N));
+  for (const [, tag] of pdf.context.enumerateIndirectObjects()) {
+    const k = tag instanceof PDFDict ? tag.get(N('K')) : undefined;
+    if (!k) continue;
+    const kids = lookupArray(pdf, k)?.asArray() ?? [k];
+    const left = kids.filter((v) => !gone.has(lookupDict(pdf, v)?.get(N('Obj')) as PDFObject));
+    if (left.length === kids.length) continue;
+    const d = tag as PDFDict;
+    if (left.length) d.set(N('K'), pdf.context.obj(left));
+    else for (const key of d.keys()) if (!place.has(key)) d.delete(key);
   }
 }
 
@@ -119,8 +140,12 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     for (const p of pages) p.node.delete(N('AA'));
     cleanOutlineActions(pdf, lookupDict(pdf, cat.get(N('Outlines'))));
   }
-  for (const p of pages) {
-    const annots = lookupArray(pdf, p.node.get(N('Annots')));
+  // Every page the file still holds, also those left out of an extract: tags can point to a comment on any of them.
+  const held = new Set<PDFDict>(pages.map((p) => p.node));
+  for (const [, v] of pdf.context.enumerateIndirectObjects()) if (v instanceof PDFDict && isPageDict(v)) held.add(v);
+  const gone = new Set<PDFObject>();
+  for (const page of held) {
+    const annots = lookupArray(pdf, page.get(N('Annots')));
     if (!annots) continue;
     const keep: PDFObject[] = [];
     const kept = new Set<PDFObject>();
@@ -134,12 +159,13 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     for (const { a, d } of list) {
       if (!d) continue;
       const sub = d.get(N('Subtype'));
-      const st = sub instanceof PDFName ? sub.toString() : '';
-      if (o.comments && !KEEP_ANNOTS.has(st) && !isOurs(d)) {
-        const parent = d.get(N('Parent')) || d.get(N('IRT'));
-        if (!parent || !kept.has(parent)) continue;
+      const st = sub instanceof PDFName ? sub.decodeText() : '';
+      const parent = d.get(N('Parent')) || d.get(N('IRT'));
+      const ours = isOurs(d) || (!!parent && kept.has(parent));
+      if ((isComment(st) && o.comments && !ours) || (isAttachment(st) && o.attachments)) {
+        gone.add(a);
+        continue;
       }
-      if (o.attachments && st === '/FileAttachment') continue;
       if (o.scripts) {
         d.delete(N('AA'));
         if (actionIsBad(pdf, d.get(N('A')))) d.delete(N('A'));
@@ -148,10 +174,13 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
       kept.add(a);
     }
     if (keep.length !== annots.size()) {
-      if (keep.length) p.node.set(N('Annots'), pdf.context.obj(keep));
-      else p.node.delete(N('Annots'));
+      if (keep.length) page.set(N('Annots'), pdf.context.obj(keep));
+      else page.delete(N('Annots'));
     }
   }
+  // Tags point to annotations, and actions can too. Whatever still does must not keep a removed one in the file.
+  if (gone.size && cat.has(N('StructTreeRoot'))) untag(pdf, gone);
+  for (const a of gone) if (a instanceof PDFRef) pdf.context.delete(a);
   if (o.bookmarks) {
     cat.delete(N('Outlines'));
     const mode = cat.get(N('PageMode'));
@@ -289,6 +318,12 @@ export function collectGarbage(pdf: PDFDocument): number {
   return removed;
 }
 
+/** beforeExport hook: say which annotations will be gone, for the self-check and for pages saved as images. */
+export function announceRemovals(opts: ExportOptions, app: App) {
+  const s = sanitizeOptions(app);
+  if (s?.comments || s?.attachments) opts.removedAnnotations = (subtype) => (s.comments && isComment(subtype)) || (s.attachments && isAttachment(subtype));
+}
+
 /** finalizeDoc hook (runs last among document hooks). */
 export function finalizeProtect(pdf: PDFDocument, opts: ExportOptions, app: App) {
   const pages = opts.pageIds ? opts.pageIds.map((id) => app.store.page(id)).filter((p): p is NonNullable<typeof p> => !!p) : app.store.pages;
@@ -337,6 +372,11 @@ async function scan(app: App): Promise<Partial<Found>> {
   found.scripts = (js ? (js instanceof Map ? js.size : Object.keys(js).length) : 0) + (open ? 1 : 0);
   const count = (items: any[] | null | undefined): number => (items || []).reduce((n, it) => n + 1 + count(it.items), 0);
   found.bookmarks = count(outline as any[]);
+  // Comments that are already in the files, hidden ones too. Their windows and replies don't count on their own.
+  const pages = await Promise.all(app.store.pages.map((p) => settle(getPdfPage(app.store.source(p.src), p.index).then((pg) => pg.getAnnotations({ intent: 'any' })))));
+  const inFiles = pages.flatMap((a) => a ?? []).filter((a) => a.subtype !== 'Popup' && !a.inReplyTo);
+  found.comments += inFiles.filter((a) => isComment(a.subtype)).length;
+  found.attachments += inFiles.filter((a) => isAttachment(a.subtype)).length;
   return found;
 }
 
@@ -354,7 +394,7 @@ export async function openSanitize(app: App) {
     return h('label', { class: 'protect-check' }, c, h('span', null, h('strong', null, SANITIZE_LABELS[k].label), h('span', { class: 'protect-found' }, note), h('small', { class: 'ui-help' }, SANITIZE_LABELS[k].help)));
   });
   const body = h('div', { class: 'ui-form protect-sanitize' },
-    h('p', { class: 'ui-intro' }, 'Remove information that is not visible on the pages. Comments are removed now; everything else is stripped each time you save.'),
+    h('p', { class: 'ui-intro' }, 'Remove information that is not visible on the pages. Comments added since you opened the file are removed now; everything else is stripped each time you save.'),
     rows,
   );
   const d = app.ui.dialog({
