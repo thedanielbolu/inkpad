@@ -98,9 +98,14 @@ export function describePages(indices: number[]): string {
   return runs.join(', ');
 }
 
+const cleanName = (base: string) => (base || 'Document').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Document';
+
+/** File name for all the parts together, e.g. "report (3 files).zip". */
+export const partsZipName = (base: string, count: number) => `${cleanName(base)} (${count} files).zip`;
+
 /** File name for a split part, e.g. "report (pages 1-3).pdf". Safe for every OS. */
 export function partFileName(base: string, part: number[], index: number, count: number): string {
-  const clean = (base || 'Document').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Document';
+  const clean = cleanName(base);
   const pages = describePages(part).replace(/, /g, ',');
   const label = pages.length <= 40 ? `pages ${pages}` : `part ${String(index + 1).padStart(String(count).length, '0')}`;
   return `${clean} (${label}).pdf`;

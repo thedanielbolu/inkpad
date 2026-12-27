@@ -14,7 +14,7 @@ import type { App } from '../../core/app';
 import { getPdfPage, pdfjs } from '../../core/pdf';
 import type { PageLayer } from '../../core/registry';
 import type { Page, Source } from '../../core/types';
-import { h } from '../../core/ui';
+import { h, touchText } from '../../core/ui';
 import type { PageView } from '../../ui/viewer';
 import { fieldPages, recoveryValues, type FieldMap, type StorageUpdate } from './values';
 
@@ -133,7 +133,7 @@ export class FormsController {
     viewer.rerender(this.app.store.pages.filter((p) => p.src === src.id).map((p) => p.id));
     if (!this.announced && src.id === this.app.store.primarySourceId) {
       this.announced = true;
-      this.app.ui.toast('This PDF has fillable form fields. Click a field to fill it in.', { kind: 'info', ms: 5000 });
+      this.app.ui.toast(touchText('This PDF has fillable form fields. Click a field to fill it in.'), { kind: 'info', ms: 5000 });
     }
   }
 

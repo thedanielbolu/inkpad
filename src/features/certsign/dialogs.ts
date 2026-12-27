@@ -145,7 +145,7 @@ async function exportIdFlow(app: App, id: DigitalId) {
     }
     const safe = id.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Digital ID';
     const r = await app.platform.saveFile({ bytes, name: `${safe}.p12`, saveAs: true, mime: 'application/x-pkcs12', title: 'Export digital ID' });
-    if (r) app.ui.toast(app.platform.kind === 'web' && !r.handle ? `Downloaded ${r.name}` : `Saved ${r.name}`, { kind: 'success' });
+    if (r) app.announceSaved(r);
     return;
   }
 }
