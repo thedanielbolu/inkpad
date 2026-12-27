@@ -9,10 +9,11 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef } from 'pdf-lib';
 import type { App } from '../../core/app';
 import type { ExportOptions } from '../../core/export';
+import { collectGarbage, renumber } from '../../core/garbage';
 import { h } from '../../core/ui';
 import { fmtBytes } from '../../core/util';
 import { jpegSize, stripJpegApp1 } from './imagepage';
-import { SAVE_OPTS, dedupeStreams, measureImages, recompressStreams, removeUnreachable, targetSize } from './optimize';
+import { SAVE_OPTS, dedupeStreams, measureImages, recompressStreams, targetSize } from './optimize';
 import { optionsDialog, requireDoc, yieldUI } from './shared';
 
 export type CompressLevel = 'optimize' | 'images';
@@ -141,7 +142,7 @@ export async function compressBytes(input: Uint8Array, level: CompressLevel, pro
   prog(0.02, 'Reading document');
   const doc = await PDFDocument.load(input, { updateMetadata: false, throwOnInvalidObject: false } as any);
   await yieldUI();
-  removeUnreachable(doc);
+  collectGarbage(doc);
   let images = 0;
   if (level === 'images') images = await reduceImages(doc, prog, cancelled);
   if (cancelled()) throw new Cancelled();
@@ -151,7 +152,8 @@ export async function compressBytes(input: Uint8Array, level: CompressLevel, pro
   prog(0.82, 'Compressing streams');
   await recompressStreams(doc, { onYield: yieldUI, cancelled });
   if (cancelled()) throw new Cancelled();
-  removeUnreachable(doc);
+  collectGarbage(doc);
+  renumber(doc); // qpdf needs that to set a password
   prog(0.95, 'Writing file');
   await yieldUI();
   const bytes = await doc.save(SAVE_OPTS);

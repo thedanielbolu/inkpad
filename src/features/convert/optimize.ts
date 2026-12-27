@@ -1,52 +1,18 @@
 /**
  * Lossless PDF optimisation on a pdf-lib document (no DOM, unit-tested):
- *  - drop objects nothing refers to (left behind by edits, removed pages...)
  *  - merge byte-identical streams (fonts, images, forms embedded more than once)
  *  - Flate-compress uncompressed streams and recompress Flate streams at the highest level
  * plus a content-stream scanner that measures how large each image is drawn, used to decide how
- * far images can be downsampled.
+ * far images can be downsampled. What nothing needs is deleted by core/garbage.ts.
  */
 import { unzlibSync, zlibSync } from 'fflate';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFObject } from 'pdf-lib';
+import { reader, refsIn } from '../../core/garbage';
 
 export type Yield = () => Promise<void> | void;
 export type Cancelled = () => boolean;
 
 const refKey = (r: PDFRef) => `${r.objectNumber} ${r.generationNumber}`;
-
-function forEachChild(obj: PDFObject | undefined, fn: (child: PDFObject) => void) {
-  if (!obj) return;
-  if (obj instanceof PDFDict) for (const v of obj.values()) fn(v);
-  else if (obj instanceof PDFArray) for (let i = 0; i < obj.size(); i++) fn(obj.get(i));
-  else if (obj instanceof PDFStream) for (const v of obj.dict.values()) fn(v);
-}
-
-/** Delete indirect objects that cannot be reached from the trailer. Returns how many were removed. */
-export function removeUnreachable(doc: PDFDocument): number {
-  const ctx = doc.context;
-  const seen = new Set<string>();
-  const stack: PDFObject[] = [];
-  const t = ctx.trailerInfo;
-  for (const o of [t.Root, t.Info, t.Encrypt]) if (o) stack.push(o);
-  while (stack.length) {
-    const o = stack.pop()!;
-    if (o instanceof PDFRef) {
-      const k = refKey(o);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const target = ctx.lookup(o);
-      if (target) stack.push(target);
-    } else forEachChild(o, (c) => stack.push(c));
-  }
-  let removed = 0;
-  for (const [ref] of ctx.enumerateIndirectObjects()) {
-    if (!seen.has(refKey(ref))) {
-      ctx.delete(ref);
-      removed++;
-    }
-  }
-  return removed;
-}
 
 function hashBytes(b: Uint8Array): number {
   let h = 0x811c9dc5;
@@ -89,8 +55,11 @@ export function dedupeStreams(doc: PDFDocument): number {
   const ctx = doc.context;
   const buckets = new Map<string, { ref: PDFRef; stream: PDFRawStream }[]>();
   const map = new Map<string, PDFRef>();
-  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
-    if (!(obj instanceof PDFRawStream)) continue;
+  const objects = ctx.enumerateIndirectObjects();
+  // An object that pdf-lib could not read can't be told to use the twin, so what it mentions stays.
+  const fixed = new Set(objects.flatMap(([, obj]) => refsIn(obj)));
+  for (const [ref, obj] of objects) {
+    if (!(obj instanceof PDFRawStream) || fixed.has(ref)) continue;
     const type = obj.dict.get(PDFName.of('Type'));
     if (type === PDFName.of('Metadata')) continue;
     const contents = obj.getContents();
@@ -298,11 +267,12 @@ function concat(parts: Uint8Array[]): Uint8Array {
  */
 export function measureImages(doc: PDFDocument): { uses: Map<string, ImageUse>; unsafe: Set<string> } {
   const ctx = doc.context;
+  const { dict } = reader(ctx);
   const uses = new Map<string, ImageUse>();
   const unsafe = new Set<string>();
   const scanned = new Set<PDFDict>();
 
-  const xobjects = (res: PDFDict | undefined) => (res ? res.lookupMaybe(PDFName.of('XObject'), PDFDict) : undefined);
+  const xobjects = (res: PDFDict | undefined) => dict(res?.get(PDFName.of('XObject')));
   const markAllUnsafe = (res: PDFDict | undefined) => {
     const xo = xobjects(res);
     if (!xo) return;
@@ -338,7 +308,7 @@ export function measureImages(doc: PDFDocument): { uses: Map<string, ImageUse>; 
           if (smask instanceof PDFRef) unsafe.add(refKey(smask));
         } else if (sub === PDFName.of('Form')) {
           const k = ref instanceof PDFRef ? refKey(ref) : '';
-          const fres = obj.dict.lookupMaybe(PDFName.of('Resources'), PDFDict) || res;
+          const fres = dict(obj.dict.get(PDFName.of('Resources'))) || res;
           if (depth > 12 || (k && chain.has(k))) return markAllUnsafe(fres);
           const data = streamBytes(obj);
           if (!data) return markAllUnsafe(fres);
@@ -358,7 +328,7 @@ export function measureImages(doc: PDFDocument): { uses: Map<string, ImageUse>; 
 
   for (const page of doc.getPages()) {
     const node = page.node;
-    const res = node.Resources();
+    const res = dict(node.getInheritableAttribute(PDFName.of('Resources')));
     const contents = node.Contents();
     const parts: Uint8Array[] = [];
     let ok = true;
@@ -401,7 +371,10 @@ export function measureImages(doc: PDFDocument): { uses: Map<string, ImageUse>; 
     } else if (o instanceof PDFStream) visit(o.dict, seen);
   };
   const seen = new Set<PDFObject>();
-  for (const [, obj] of ctx.enumerateIndirectObjects()) visit(obj, seen);
+  for (const [, obj] of ctx.enumerateIndirectObjects()) {
+    visit(obj, seen);
+    for (const ref of refsIn(obj)) unsafe.add(refKey(ref));
+  }
   return { uses, unsafe };
 }
 
