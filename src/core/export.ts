@@ -10,6 +10,8 @@
  *  - Each object's ObjectType.export() draws it; then `decoratePage`, `finalizeDoc` and
  *    `postProcess` hooks run. The result is re-opened with pdf.js as a self-check; if pages lost
  *    content the export is retried with every page rasterised.
+ *  - If pages were left out, everything that belongs to them is removed after the last `finalizeDoc`
+ *    hook (leftovers.ts).
  */
 import {
   LineCapStyle,
@@ -26,6 +28,8 @@ import {
   type RGB,
 } from 'pdf-lib';
 import type { App } from './app';
+import { collectGarbage } from './garbage';
+import { orphanPages, removeLeftovers } from './leftovers';
 import { countOperators, loadPdf, pdfjs, renderPageCanvas } from './pdf';
 import type { Page, Source } from './types';
 import { dataUrlToBytes, hexToRgb01 } from './util';
@@ -49,6 +53,8 @@ export interface ExportOptions {
    * self-check doesn't miss them, and pages saved as images don't show them.
    */
   removedAnnotations?: (subtype: string) => boolean;
+  /** Set by a hook that takes something out of the document: delete what nothing refers to any more. */
+  cleanUp?: boolean;
   onProgress?: (fraction: number, text?: string) => void;
   /** Free-form options for features. */
   [key: string]: any;
@@ -356,6 +362,8 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
     }
   }
   for (const e of entries) if (e.pdfPage) e.srcRot = e.pdfPage.getRotation().angle;
+  // Pages of the sources that won't be in the file themselves: deleted, not asked for, or replaced by an image of them.
+  const leftOut = [...loaded].some(([id, doc]) => !!doc && new Set(entries.filter((e) => e.page.src === id && e.pdfPage).map((e) => e.page.index)).size < doc.getPageCount());
 
   // 4. Rebuild the page tree in the new order.
   for (let i = out.getPageCount() - 1; i >= 0; i--) out.removePage(i);
@@ -410,6 +418,11 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
   out.setProducer('InkPad');
   out.setModificationDate(new Date());
   for (const hk of hooks) await hk.finalizeDoc?.(out, opts, app);
+
+  // 6. Leave nothing behind of pages that aren't in the file. No hook may run after this.
+  if (leftOut || (opts.cleanUp && orphanPages(out).length)) {
+    await removeLeftovers(out, originals.map((p) => p.ref), entries.map((e) => (primaryDoc && e.page.src === primaryId ? e.page.index : undefined)));
+  } else if (opts.cleanUp) collectGarbage(out);
   progress(1, 'Writing file');
   return out.save({ useObjectStreams: true });
 }

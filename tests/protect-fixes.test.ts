@@ -6,12 +6,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { App } from '../src/core/app';
+import { collectGarbage } from '../src/core/garbage';
+import { removeLeftovers } from '../src/core/leftovers';
 import feature from '../src/features/protect';
 import type { Obj, Page, TextItem } from '../src/core/types';
 import { buildPageText } from '../src/features/navigate/match';
 import { compileQuery, matchItems, matchPageText, matchString, scanPage, type CompiledQuery } from '../src/features/protect/patterns';
 import { applyRedactions, REDACT, __test as redact } from '../src/features/protect/redact';
-import { blankOrphanPages, collectGarbage, pruneRemovedPageFields, sanitizePdf } from '../src/features/protect/sanitize';
+import { sanitizePdf } from '../src/features/protect/sanitize';
 import { wantsProtection } from '../src/features/protect/security';
 import { encryptArgs, isLegacyPassword, legacyPasswordHex, ALL_PERMISSIONS } from '../src/features/protect/qpdf';
 import { RegexCancelled, RegexRunner, RegexTimeout, runRegexSync, __test as rx } from '../src/features/protect/regexrun';
@@ -279,13 +281,11 @@ describe('form fields on redacted pages', () => {
     pdf.catalog.set(N('AcroForm'), ctx.obj({ Fields: [ssn, both, name, loose], CO: [ssn, name] }));
 
     const doc = await PDFDocument.load(await pdf.save({ useObjectStreams: false }));
-    expect(pruneRemovedPageFields(doc)).toBe(0); // nothing replaced yet
     // What the export does for a redacted page: the original leaves the tree, an image page replaces it.
+    const before = doc.getPages().map((p) => p.ref);
     doc.removePage(0);
     doc.insertPage(0, [200, 200]);
-    expect(pruneRemovedPageFields(doc)).toBeGreaterThanOrEqual(2); // SSN and the page-1 kid of Both
-    blankOrphanPages(doc);
-    collectGarbage(doc);
+    await removeLeftovers(doc, before, [0, 1]);
     const bytes = await doc.save({ useObjectStreams: false });
     const text = latin1(bytes);
     expect(text).not.toContain('123-45-6789');
