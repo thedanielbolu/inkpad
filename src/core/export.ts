@@ -347,9 +347,9 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
     }
   }
   for (const [srcId, list] of copyQueue) {
-    const there = new Map<number, PDFRef>();
-    for (const e of entries) if (e.page.src === srcId && e.pdfPage && !there.has(e.page.index)) there.set(e.page.index, e.pdfPage.ref);
-    const copies = copyPages(out, loaded.get(srcId)!, list.map((e) => e.page.index), there);
+    const images = new Map<number, PDFRef>();
+    for (const e of entries) if (e.page.src === srcId && e.mode === 'raster' && !images.has(e.page.index)) images.set(e.page.index, e.pdfPage!.ref);
+    const copies = copyPages(out, loaded.get(srcId)!, list.map((e) => e.page.index), srcId === primaryId ? usedOriginal : undefined, images);
     list.forEach((e, i) => (e.pdfPage = copies[i]));
   }
   for (const e of entries) if (e.pdfPage) e.srcRot = e.pdfPage.getRotation().angle;

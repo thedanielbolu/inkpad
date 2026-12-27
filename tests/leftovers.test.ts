@@ -724,6 +724,22 @@ describe('form fields', () => {
     expect((await PDFDocument.load(file)).catalog.lookup(N('AcroForm'), PDFDict).lookup(N('CO'), PDFArray).size()).toBe(1);
   });
 
+  it('go with their last box, even if a button on another page resets them', async () => {
+    await open(await book({ change: ({ get, add, annot, cat, ctx }) => {
+      const group = add({ T: T('group') });
+      const [first, both] = ['FIRST_1_', 'BOTH_9_'].map((V) => add({ FT: 'Tx', T: T(V), V: T(V), Parent: group }));
+      get(group).set(N('Kids'), ctx.obj([first]));
+      get(first).set(N('Kids'), ctx.obj([annot(1, { Subtype: 'Widget', Parent: first }), annot(2, { Subtype: 'Widget', Parent: first })]));
+      get(both).delete(N('Parent'));
+      get(both).set(N('Kids'), ctx.obj([annot(1, { Subtype: 'Widget', Parent: both }), annot(3, { Subtype: 'Widget', Parent: both })]));
+      const reset = annot(3, { Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: T('reset'), A: { S: 'ResetForm', Fields: [first, group, both] } });
+      for (const field of [group, both, reset]) (get(cat.get(N('AcroForm'))!).lookup(N('Fields')) as PDFArray).push(field);
+    } }));
+    const file = await only([3]);
+    expect([wordsOf(file, 1), wordsOf(file, 9)]).toEqual([[], ['BOTH']]);
+    expect(readable(file)).not.toContain('(group)');
+  });
+
   it('take a signature with them, wherever else the document mentions it', async () => {
     await open(await book({ change: ({ get, add, annot, cat, ctx }) => {
       const signature = add({ Type: 'Sig', Name: T('SIGNER_1_'), Contents: T('CERTIFICATE_1_') });

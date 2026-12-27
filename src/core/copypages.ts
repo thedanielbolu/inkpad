@@ -12,19 +12,21 @@ import { N, is, isText, latin1, reader, type Value } from './garbage';
 import { placesIn } from './leftovers';
 
 /**
- * Copy pages of `from` into `to`, which can be the same document. The caller adds them to the page tree. `there`: pages of
- * `from` that `to` shows without a copy, because they are its own or an image replaces them. Pages go by their index.
+ * Copy the pages at `indices` of `from` into `to`, and leave it to the caller to put them into the page tree. `own` are the
+ * pages that stay in the file themselves, if both are the same document. `images` are the pages that replace some of `from`
+ * with an image of them.
  *
- * A page can be copied several times. Its links then lead to the copies that were made in the same round: the second copy
- * of one page goes with the second copy of another. Links to pages that are neither copied nor there are left out.
- * Anything else that leads to such a page leads to an empty one, for `removeLeftovers` to find.
+ * A page can be copied several times. The links on its second copy lead to the second copy of another page, if there is
+ * one. Links to pages that aren't in the file are left out. So is what is on those pages. What still mentions them leads
+ * to an empty page that is not in the page tree, where `removeLeftovers` finds it.
  */
-export function copyPages(to: PDFDocument, from: PDFDocument, indices: number[], there = new Map<number, PDFRef>()): PDFPage[] {
-  const { look, dict } = reader(from.context);
+export function copyPages(to: PDFDocument, from: PDFDocument, indices: number[], own = new Set<number>(), images = new Map<number, PDFRef>()): PDFPage[] {
+  const { look, dict, list } = reader(from.context);
   const pages = from.getPages();
   const indexOf = new Map<PDFObject, number>(pages.map((p, i) => [p.ref, i]));
 
-  const rounds: Map<number, PDFRef>[] = [];
+  // Every round copies a page once.
+  const rounds = [new Map<number, PDFRef>()];
   const refs = indices.map((i) => {
     let round = rounds.find((r) => !r.has(i));
     if (!round) rounds.push((round = new Map()));
@@ -32,65 +34,88 @@ export function copyPages(to: PDFDocument, from: PDFDocument, indices: number[],
     round.set(i, ref);
     return ref;
   });
+  const stays = (i: number) => own.has(i) || rounds[0].has(i);
+
+  /** What is on the pages that don't stay, and form fields that are only there. */
+  const behind = new Set<PDFObject>();
+  const on = (i: number) => list(pages[i].node.get(N('Annots')));
+  const shown = new Set(pages.flatMap((_, i) => (stays(i) ? on(i) : [])));
+  const leaveBehind = (v: PDFObject) => {
+    if (shown.has(v) || behind.has(v)) return;
+    behind.add(v);
+    const parent = dict(v)?.get(N('Parent'));
+    if (parent && list(dict(parent)?.get(N('Kids'))).every((kid) => behind.has(kid))) leaveBehind(parent);
+  };
+  pages.forEach((_, i) => stays(i) || on(i).forEach(leaveBehind));
 
   let names: Map<string, PDFObject> | undefined;
-  /** A destination that starts with its page, not with a name, a page number or a tag. Undefined if that page isn't shown. */
-  const direct = (v: Value): PDFArray | undefined => {
+  /** The page that a destination leads to, and how it shows it. Undefined if that page isn't in the file. */
+  const find = (v: Value): { page: number; how: PDFObject[] } | undefined => {
     let o = look(v);
     if (isText(o) || o instanceof PDFName) o = look((names ??= placesIn(from)).get(latin1(o.asBytes())));
     if (o instanceof PDFDict) o = look(o.get(N('D')) ?? o.get(N('SD')));
     if (!(o instanceof PDFArray) || !o.size()) return undefined;
+    // It starts with the page, its number, or a tag that is on it.
     const [first, ...how] = o.asArray();
-    const page = first instanceof PDFNumber ? pages[first.asNumber()]?.ref : (dict(first)?.get(N('Pg')) ?? first);
-    const i = page && indexOf.get(page);
-    return i !== undefined && (there.has(i) || rounds[0].has(i)) ? (from.context.obj([page, ...how]) as PDFArray) : undefined;
+    const page = first instanceof PDFNumber ? first.asNumber() : indexOf.get(dict(first)?.get(N('Pg')) ?? first);
+    return page !== undefined && (stays(page) || images.has(page)) ? { page, how } : undefined;
   };
-  const target = (jump: PDFDict) => direct(jump.get(N('D')) ?? jump.get(N('SD')));
+  const jump = (action: PDFDict) => find(action.get(N('D')) ?? action.get(N('SD')));
 
-  /** True for a jump to a page that isn't shown, and for a link that does nothing else. */
+  /** True for a jump to a page that isn't in the file, and for a link that does nothing else. */
   const leadsNowhere = (v: Value): boolean => {
     const d = dict(v);
     if (!d) return false;
-    if (is(d, 'S', 'GoTo')) return !target(d);
+    if (is(d, 'S', 'GoTo')) return !jump(d);
     if (!is(d, 'Subtype', 'Link') || d.has(N('AP'))) return false;
-    return d.has(N('A')) ? leadsNowhere(d.get(N('A'))) : d.has(N('Dest')) && !direct(d.get(N('Dest')));
+    return d.has(N('A')) ? leadsNowhere(d.get(N('A'))) : d.has(N('Dest')) && !find(d.get(N('Dest')));
   };
 
   let empty: PDFRef | undefined;
   const missing = () => (empty ??= to.context.register(to.context.obj({ Type: 'Page' })));
 
   for (const round of rounds) {
+    /** Where a page is in the file, seen from the pages of this round. */
+    const at = (i: number) => round.get(i) ?? (own.has(i) ? pages[i].ref : rounds[0].get(i));
     const copies = new Map<PDFObject, PDFObject>();
-    pages.forEach(({ ref }, i) => copies.set(ref, round.get(i) ?? there.get(i) ?? rounds[0].get(i) ?? missing()));
+    pages.forEach(({ ref }, i) => copies.set(ref, at(i) ?? missing()));
+    for (const v of behind) copies.set(v, missing());
     const todo: [PDFRef, PDFObject][] = [...round].map(([i, ref]) => [ref, pages[i].node]);
 
     const copy = (v: PDFObject): PDFObject => {
       if (v instanceof PDFRef) {
-        let at = copies.get(v);
-        if (!at) {
+        let ref = copies.get(v);
+        if (!ref) {
           const o = from.context.lookup(v);
-          // Other pages are not in the page tree of `from`, so they are not shown there either.
-          if (!o || o instanceof PDFPageLeaf) at = PDFNull;
-          else todo.push([(at = to.context.nextRef()), o]);
-          copies.set(v, at);
+          // A page that is not in the page tree of `from` isn't shown there either.
+          if (!o || o instanceof PDFPageLeaf) ref = PDFNull;
+          else todo.push([(ref = to.context.nextRef()), o]);
+          copies.set(v, ref);
         }
-        return at;
+        return ref;
       }
       if (v instanceof PDFArray) return to.context.obj(v.asArray().filter((x) => !leadsNowhere(x)).map(copy));
       const o = v.clone(to.context);
       const [d, was] = o instanceof PDFStream ? [o.dict, (v as PDFStream).dict] : [o, v];
-      if (!(d instanceof PDFDict) || !(was instanceof PDFDict)) return o;
-      const set = (key: PDFName, x: Value) => (x && x !== PDFNull ? d.set(key, x) : d.delete(key));
+      if (!(d instanceof PDFDict && was instanceof PDFDict)) return o;
+
       if (was instanceof PDFPageLeaf) {
-        for (const key of PDFPageLeaf.InheritableEntries.map(N)) set(key, was.getInheritableAttribute(key));
+        for (const key of PDFPageLeaf.InheritableEntries.map(N)) {
+          const inherited = was.getInheritableAttribute(key);
+          if (inherited) d.set(key, inherited);
+        }
         d.delete(N('Parent'));
       }
-      if (was.has(N('Dest'))) set(N('Dest'), direct(was.get(N('Dest'))));
-      if (is(was, 'S', 'GoTo')) {
-        set(N('D'), target(was));
-        d.delete(N('SD')); // it leads to a tag, and through that to all tags of the document
+      const isJump = is(was, 'S', 'GoTo');
+      const target = isJump ? jump(was) : find(was.get(N('Dest')));
+      // Without /SD, which leads to a tag, and through it to all tags of the document.
+      for (const key of isJump ? ['D', 'SD'] : ['Dest']) d.delete(N(key));
+      for (const [key, x] of d.entries()) {
+        const c = leadsNowhere(x) ? PDFNull : copy(x);
+        if (c === PDFNull) d.delete(key);
+        else d.set(key, c);
       }
-      for (const [key, x] of d.entries()) set(key, leadsNowhere(x) ? undefined : copy(x));
+      if (target) d.set(N(isJump ? 'D' : 'Dest'), to.context.obj([at(target.page) ?? images.get(target.page), ...target.how.map(copy)]));
       return o;
     };
     for (const [ref, o] of todo) to.context.assign(ref, copy(o));

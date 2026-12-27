@@ -365,6 +365,49 @@ describe('combining files into a new document', () => {
   });
 });
 
+describe('what is on a page that is not in the file', () => {
+  /** Fields on page 2, and buttons on page 1 that reset or hide them. */
+  const fields = ({ link, add, get, cat, ctx }: Tools) => {
+    const says = (s: string) => ({ N: ctx.register(ctx.stream(`% ${s}`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 9, 9] })) });
+    const text = (name: string, dict: Dict = {}) => ({ FT: 'Tx', T: T(name), V: T(`VALUE_${name}`), ...dict });
+    const apart = add(text('apart'));
+    const box = link(2, { Subtype: 'Widget', Parent: apart, AP: says('VALUE_drawn') });
+    get(apart).set(N('Kids'), ctx.obj([box]));
+    const merged = link(2, text('merged', { Subtype: 'Widget' }));
+    const silent = link(2, text('silent', { Subtype: 'Widget', P: null })); // it doesn't say which page it is on
+    const button = (name: string, A: Dict) => link(1, { Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: T(name), A, AP: says(name) });
+    const buttons = [button('reset', { S: 'ResetForm', Fields: [apart, merged, silent] }), button('hide', { S: 'Hide', T: [box, merged, silent] })];
+    cat.set(N('AcroForm'), add({ Fields: [apart, merged, silent, ...buttons] }));
+  };
+  const values = async (file: Uint8Array) => {
+    const all = await (await PDFDocument.load(file)).save({ useObjectStreams: false, updateFieldAppearances: false });
+    return [...new Set(Buffer.from(all).toString('latin1').match(/VALUE_\w+/g))].sort();
+  };
+
+  it('stays behind when others are inserted, even if a button mentions it', async () => {
+    await open(await other());
+    await insert(await book({ ways: [], change: fields }));
+    const ids = app.store.pages.map((p) => p.id);
+    expect(await values((await app.exportPdf())!.bytes)).toEqual(['VALUE_apart', 'VALUE_drawn', 'VALUE_merged', 'VALUE_silent']);
+    expect(await values((await app.exportPdf({ pageIds: ids.filter((_, k) => k !== 2) }))!.bytes)).toEqual([]);
+    replaceByImage(ids[2]);
+    const { bytes } = (await app.exportPdf())!;
+    expect(await values(bytes)).toEqual([]);
+    expect((await raw(bytes)).annots(2)).toHaveLength(2); // the buttons
+  });
+
+  it('goes when it was deleted and a page that mentions it is there twice', async () => {
+    await open(await book({ ways: [], change: fields }));
+    app.store.duplicatePages([id(1)]);
+    expect(await values((await app.exportPdf())!.bytes)).toHaveLength(4);
+    app.store.removePages([id(3)]);
+    const file = await save();
+    expect(await values(file)).toEqual([]);
+    const { annots } = await raw(file);
+    expect([1, 2, 3].map((i) => annots(i).length)).toEqual([2, 2, 0]); // the buttons, twice
+  });
+});
+
 describe('articles', () => {
   /** An article that runs over all pages. */
   const article = ({ add, get, pages, ctx }: Tools) => {

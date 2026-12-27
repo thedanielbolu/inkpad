@@ -258,6 +258,16 @@ class Leftovers {
       }
       if (!inForm.has(top)) this.field(top, inForm, undefined, true);
     }
+    // A field goes with its last box, also if no form has it any more and only a button still mentions it.
+    for (const v of [...gone]) {
+      let field = this.dict(v)?.get(N('Parent'));
+      while (field && !gone.has(field)) {
+        const boxes = this.dict(field)?.get(N('Kids'));
+        if (!boxes || this.list(boxes).some((box) => !gone.has(box))) break;
+        gone.add(field);
+        field = this.dict(field)?.get(N('Parent'));
+      }
+    }
     // A signature on a missing page is also known to the document, with the certificate of whoever signed.
     for (const v of [...gone]) {
       if (this.look(this.inherited(v, 'FT')) !== N('Sig')) continue;
