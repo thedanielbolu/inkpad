@@ -17,6 +17,7 @@ import { keepInView, leftPanelVisible, pageForSourceIndex } from './shared';
 export interface BmNode {
   id: string;
   title: string;
+  /** Page it leads to. Empty if that page was deleted before the bookmarks were edited. */
   pageId?: string;
   /** Top of the destination in page display coordinates. */
   y?: number;
@@ -216,7 +217,7 @@ export class Bookmarks {
       idMap.set(path, id);
       const children: BmNode[] = [];
       for (let i = 0; i < (it.items || []).length; i++) children.push(await conv(it.items[i], `${path}.${i}`));
-      return { id, title: it.title || 'Untitled', pageId: page?.id, y: r?.y, url: it.url || undefined, bold: it.bold || undefined, italic: it.italic || undefined, color: rgbHex(it.color), children };
+      return { id, title: it.title || 'Untitled', pageId: page?.id ?? (r ? '' : undefined), y: r?.y, url: it.url || undefined, bold: it.bold || undefined, italic: it.italic || undefined, color: rgbHex(it.color), children };
     };
     try {
       const out: BmNode[] = [];
@@ -335,11 +336,19 @@ export class Bookmarks {
   // ------------------------------------------------------------------ export
 
   private async writeOutline(pdf: PDFDocument, opts: ExportOptions) {
-    const tree = this.edited();
-    if (!tree) return;
+    const edited = this.edited();
+    if (!edited) return;
     const st = this.app.store;
     const ids = opts.pageIds ?? st.pages.map((p) => p.id);
     const pageAt = new Map(ids.map((id, i) => [id, i]));
+    /** Without the bookmarks of pages that aren't in this file. The ones below them move up. */
+    const present = (nodes: BmNode[]): BmNode[] =>
+      nodes.flatMap((n) => {
+        const children = present(n.children);
+        const lost = n.pageId === undefined ? n.children.length && !children.length : !pageAt.has(n.pageId);
+        return lost && !n.url ? children : [{ ...n, children }];
+      });
+    const tree = present(edited);
     const ctx = pdf.context;
     const visible = (nodes: BmNode[]): number => nodes.reduce((n, c) => n + 1 + (this.isOpen(c) ? visible(c.children) : 0), 0);
     const build = (nodes: BmNode[], parent: PDFRef): { first: PDFRef; last: PDFRef } | null => {
