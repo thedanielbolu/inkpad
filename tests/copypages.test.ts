@@ -289,7 +289,7 @@ describe('links on inserted pages', () => {
       get(pages[0]).set(N('AA'), ctx.obj({ O: to(3), C: to(4) }));
       link(1, { A: web(to(3)) });
       link(1, { A: web([to(4), to(3), web()]) });
-      link(1, { A: { ...to(4), Next: web() } });
+      link(1, { A: { ...to(3), Next: web() } });
       link(1, { A: to(4), AP });
       link(1, { Dest: 'old 4', AP });
     } });
@@ -314,12 +314,12 @@ describe('links on inserted pages', () => {
     };
     await open(await other());
     await insert(source);
-    expect(await read(await save())).toEqual({ buttons: [4, 5], field: 4, page: [4, 5], links: [['web', 4], ['web', [5, 4, 'web']], [5, 'web'], 5, 5] });
+    expect(await read(await save())).toEqual({ buttons: [4, 5], field: 4, page: [4, 5], links: [['web', 4], ['web', [5, 4, 'web']], [4, 'web'], 5, 5] });
     app.store.removePages([id(5)]);
-    expect(await read(await save())).toEqual({ buttons: [4, undefined], field: 4, page: [4, undefined], links: [['web', 4], ['web', [4, 'web']], undefined, undefined] });
+    expect(await read(await save())).toEqual({ buttons: [4, undefined], field: 4, page: [4, undefined], links: [['web', 4], ['web', [4, 'web']], [4, 'web'], undefined, undefined] });
   });
 
-  it('that led nowhere do not lead to pages of the open document now', async () => {
+  it('that led nowhere still do, and not to a page of the open document', async () => {
     const lost = (t: Tools) => {
       for (const key of ['Names', 'Dests']) t.cat.delete(N(key));
       t.link(1, { Dest: [9, 'Fit'] });
@@ -330,9 +330,9 @@ describe('links on inserted pages', () => {
     await open(await other());
     await insert(await book({ change: lost }));
     const file = await save();
-    expect((await view(file))[1].links).toEqual(times(2, 2, 3, 4, 5));
+    expect((await view(file))[1].links).toEqual([...times(2, 2, 3, 4, 5), ...Array(8 + 3).fill(null)]);
     const button = (await raw(file)).annots(2).at(-1)!;
-    expect([button.get(N('Subtype')), button.keys().includes(N('A'))]).toEqual([N('Widget'), false]);
+    expect(String(button.lookup(N('A'), PDFDict).get(N('D')))).toBe('[ null /Fit ]');
   });
 
   it('bring neither tags nor pages along that the other PDF did not show', async () => {
@@ -349,7 +349,7 @@ describe('links on inserted pages', () => {
     expect([objects('Page'), pages.length]).toEqual([6, 6]);
     expect(objects('StructElem')).toBe(2); // those of the open document
     const shown = await view(disk[0]);
-    expect(shown[1].links).toEqual(times(4, 2, 3, 4, 5));
+    expect(shown[1].links).toEqual([...times(4, 2, 3, 4, 5), null]);
     expect(shown[2].links).toEqual([...times(4, 2, 3, 4, 5), 'https://example.com/']);
   });
 });
