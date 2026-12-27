@@ -7,7 +7,7 @@ import { exportPdf } from '../../core/export';
 import type { OpenedFile, Page } from '../../core/types';
 import { stripExt, uid } from '../../core/util';
 import { blankSource, imageExtensions, preparePdfFile } from './pdfgen';
-import { PAPER, describePages, orient, parsePageList, partFileName, partsEveryN, partsIntoCount, parseSplitRanges } from './split';
+import { PAPER, describePages, orient, parsePageList, partFileName, partsZipName, partsEveryN, partsIntoCount, parseSplitRanges } from './split';
 
 /** What the Organize view exposes to the operations. */
 export interface SelectionHost {
@@ -329,7 +329,7 @@ export class Organizer {
     if (v.separate && ids.length > 1) {
       const files = await this.exportParts(ids.map((id) => [id]), idx.map((i, k) => partFileName(this.base(), [i], k, idx.length)), 'Extracting pages');
       if (!files) return;
-      const n = await app.platform.saveFiles(files, 'Save extracted pages');
+      const n = await app.platform.saveFiles(files, 'Save extracted pages', partsZipName(this.base(), files.length));
       saved = n > 0;
       if (saved) app.ui.toast(`Saved ${plural(n, 'file')}`, { kind: 'success' });
     } else {
@@ -399,7 +399,7 @@ export class Organizer {
       'Splitting document',
     );
     if (!files) return;
-    const n = await app.platform.saveFiles(files, 'Save split files');
+    const n = await app.platform.saveFiles(files, 'Save split files', partsZipName(this.base(), files.length));
     if (n) app.ui.toast(`Saved ${plural(n, 'file')}`, { kind: 'success' });
   }
 }

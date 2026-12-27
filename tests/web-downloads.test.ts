@@ -32,6 +32,19 @@ it('links each Mac chip to its published disk image from the web start screen an
   }
 });
 
+it('offers no Mac downloads on an iPad', () => {
+  Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+  Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+  try {
+    const { home } = startScreen();
+    expect(home.textContent).toContain('Open a PDF');
+    expect(home.querySelector('[aria-label="Mac downloads"]')).toBeNull();
+    expect(home.textContent).not.toContain('drop files');
+  } finally {
+    for (const k of ['platform', 'maxTouchPoints']) delete (navigator as any)[k];
+  }
+});
+
 it('keeps the page visible on a phone until the reader opens a side panel', () => {
   vi.stubGlobal('innerWidth', 390);
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {} }));

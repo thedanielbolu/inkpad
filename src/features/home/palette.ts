@@ -6,7 +6,7 @@
 import { Command as CommandIcon, FileText, LayoutGrid, Search } from 'lucide-static';
 import type { App } from '../../core/app';
 import type { Command } from '../../core/registry';
-import { h, matchShortcut, svgEl } from '../../core/ui';
+import { h, matchShortcut, onPressOutside, svgEl } from '../../core/ui';
 import { parsePageQuery, pushRecent, rankEntries, type PaletteEntry } from './fuzzy';
 import { K, kbd } from './kit';
 
@@ -226,9 +226,7 @@ function openPalette(app: App) {
       e.stopPropagation();
     }
   });
-  layer.addEventListener('pointerdown', (e) => {
-    if (e.target === layer) close(false);
-  });
+  onPressOutside(layer, () => close(false));
   input.addEventListener('blur', () => {
     // Clicking a result keeps focus logic simple: close only when focus leaves the palette entirely.
     setTimeout(() => {

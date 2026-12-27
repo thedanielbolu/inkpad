@@ -44,7 +44,67 @@ export function svgEl(markup: string, cls = 'ui-icon'): HTMLElement {
   return span;
 }
 
+// ------------------------------------------------------------------ two fingers
+
+/**
+ * Two fingers on `el`. `move` gets how far apart they are compared with the start (2 = twice as far) and how far their
+ * middle has moved, and `end` is called when one lifts. A single finger is left to the browser, which scrolls with it.
+ */
+export function onTwoFingers(el: HTMLElement, on: { start(x: number, y: number): void; move(k: number, dx: number, dy: number): void; end(): void }) {
+  let from: { ids: number[]; dist: number; x: number; y: number } | null = null;
+  const place = ([a, b]: Touch[]) => ({ dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+  const still = (e: TouchEvent) => Array.from(e.touches).filter((t) => from!.ids.includes(t.identifier)).sort((a, b) => a.identifier - b.identifier);
+  const move = (e: TouchEvent) => {
+    if (e.cancelable) e.preventDefault();
+    const now = still(e);
+    if (now.length < 2) return;
+    const p = place(now);
+    on.move(p.dist / from!.dist, p.x - from!.x, p.y - from!.y);
+  };
+  el.addEventListener('touchstart', (e) => {
+    const fingers = Array.from(e.touches).filter((t) => el.contains(t.target as Node) || !(t.target as Node).isConnected);
+    // Not cancelable means the browser is already scrolling with the first finger. Next to a stylus it is a resting hand.
+    if (from || fingers.length !== 2 || !e.cancelable || Array.from(e.touches).some((t) => (t as any).touchType === 'stylus')) return;
+    e.preventDefault();
+    from = { ids: fingers.map((t) => t.identifier), ...place(fingers) };
+    // The events go to the elements that were touched, even after a redraw has taken those off the page.
+    const touched = [...new Set(fingers.map((t) => t.target as HTMLElement))];
+    const end = (ev: TouchEvent) => {
+      if (still(ev).length === 2) return; // a third finger
+      from = null;
+      for (const t of touched) {
+        t.removeEventListener('touchmove', move);
+        t.removeEventListener('touchend', end);
+        t.removeEventListener('touchcancel', end);
+      }
+      on.end();
+    };
+    for (const t of touched) {
+      t.addEventListener('touchmove', move, { passive: false });
+      t.addEventListener('touchend', end);
+      t.addEventListener('touchcancel', end);
+    }
+    on.start(from.x, from.y);
+  }, { passive: false });
+}
+
 // ------------------------------------------------------------------ toasts
+
+/**
+ * Reword help text for touch screens: "click" becomes "tap", and sentences about keys are left out.
+ * Text is returned as it is when a mouse is in use.
+ */
+export function touchText(s: string, touch = document.documentElement.hasAttribute('data-touch')): string {
+  if (!touch) return s;
+  const kept = s.split(/(?<=[.!?])\s+/).filter((part) => !/\b(Press|Hold) (Enter|Return|Esc|Shift|Space|Alt|Option|Delete)\b/i.test(part));
+  return (kept.length ? kept.join(' ') : s)
+    .replace(/\bEsc or click\b/g, 'Tap')
+    .replace(/\b([Dd])ouble-click/g, '$1ouble-tap')
+    .replace(/\bRight-click\b/g, 'Touch and hold')
+    .replace(/\bright-click\b/g, 'touch and hold')
+    .replace(/\bClick(ing)?\b/g, (_, ing) => (ing ? 'Tapping' : 'Tap'))
+    .replace(/\bclick(ing)?\b/g, (_, ing) => (ing ? 'tapping' : 'tap'));
+}
 
 let toastHost: HTMLElement | null = null;
 export interface ToastOptions {
@@ -102,6 +162,21 @@ export interface DialogHandle {
   result: Promise<string | null>;
 }
 
+/**
+ * Close a layer at a press on the layer itself rather than on what it holds. A finger or stylus sends a click as well
+ * once it lifts, and that would press whatever is underneath if the layer were gone by then. So wait for the click.
+ */
+export function onPressOutside(layer: HTMLElement, close: () => void) {
+  let pressed = false;
+  layer.addEventListener('pointerdown', (e) => {
+    pressed = e.target === layer;
+    if (pressed && e.pointerType !== 'touch' && e.pointerType !== 'pen') close();
+  });
+  layer.addEventListener('click', (e) => {
+    if (pressed && e.target === layer) close();
+  });
+}
+
 /** Open a modal dialog. Resolves with the clicked action's value or null. */
 export function dialog(o: DialogOptions): DialogHandle {
   const backdrop = h('div', { class: 'ui-backdrop' });
@@ -144,9 +219,7 @@ export function dialog(o: DialogOptions): DialogHandle {
   for (const a of o.actions || [{ label: 'OK', primary: true }]) {
     footer.append(h('button', { class: `ui-btn ${a.primary ? 'ui-btn-primary' : ''} ${a.danger ? 'ui-btn-danger' : ''}`, onclick: () => click(a) }, a.label));
   }
-  backdrop.addEventListener('pointerdown', (e) => {
-    if (e.target === backdrop) close(o.dismissValue ?? null);
-  });
+  onPressOutside(backdrop, () => close(o.dismissValue ?? null));
   document.addEventListener('keydown', onKey, true);
   document.body.append(backdrop);
   requestAnimationFrame(() => (o.focus || (body.querySelector('input,select,textarea,button') as HTMLElement) || (footer.querySelector('.ui-btn-primary') as HTMLElement))?.focus());

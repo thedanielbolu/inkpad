@@ -116,6 +116,7 @@ const penTool: Tool = {
   order: 40,
   shortcut: 'p',
   sticky: true,
+  freehand: true,
   cursor: 'crosshair',
   hint: 'Draw freehand. Strokes made in quick succession become one drawing.',
   props: [colorProp(), widthProp(2), opacityProp],
@@ -132,14 +133,18 @@ const penTool: Tool = {
     const redraw = () => path.setAttribute('d', pts.map((p, i) => `${i ? 'L' : 'M'}${f2(p[0])} ${f2(p[1])}`).join('') + (pts.length === 1 ? 'l0.01 0' : ''));
     redraw();
     const merge = lastInk && lastInk.pageId === e.page.id && Date.now() - lastInk.t < MERGE_MS ? store.obj(lastInk.id) : undefined;
-    e.drag((x, y, ev) => {
-      const last = pts[pts.length - 1];
-      if (Math.hypot(x - last[0], y - last[1]) * app.viewer.scale < 1) return;
-      pts.push([x, y, pressure(ev)]);
-      redraw();
+    e.drag((_x, _y, move) => {
+      const before = pts.length;
+      for (const { x, y, ev } of app.viewer.trail(e.pv, move)) {
+        const last = pts[pts.length - 1];
+        if (Math.hypot(x - last[0], y - last[1]) * app.viewer.scale >= 1) pts.push([x, y, pressure(ev)]);
+      }
+      if (pts.length > before) redraw();
     }, () => {
       root.remove();
-      const stroke = simplify(pts, 0.3 / Math.max(0.25, app.viewer.scale)).map((p) => [f2(p[0]), f2(p[1]), p[2] ?? 0.5]);
+      // An iPad reports half pixels, many times a frame. More slack for those keeps the steps between them out of the line.
+      const slack = e.ev.pointerType === 'mouse' ? 0.3 : 0.5;
+      const stroke = simplify(pts, slack / Math.max(0.25, app.viewer.scale)).map((p) => [f2(p[0]), f2(p[1]), p[2] ?? 0.5]);
       const same = merge && merge.type === INK && colorOf(merge.color) === colorOf(style.color) && widthOf(merge) === width && (merge.opacity ?? 1) === (style.opacity ?? 1);
       if (same) {
         const strokes = [...inkStrokes(merge), stroke];
@@ -221,6 +226,7 @@ const eraserTool: Tool = {
   order: 46,
   shortcut: 'e',
   sticky: true,
+  freehand: true,
   cursor: 'cell',
   hint: 'Drag across pen strokes to erase them.',
   props: [{ key: 'size', label: 'Eraser size', kind: 'range', min: 2, max: 40, step: 1, default: 8 }],
@@ -232,30 +238,32 @@ const eraserTool: Tool = {
     const before = store.checkpoint();
     let changed = false;
     let px = e.x, py = e.y;
-    const erase = (x: number, y: number) => {
+    const erase = (points: { x: number; y: number }[]) => {
       const page = store.page(pageId);
       if (!page) return;
       let hit = false;
-      page.objs = page.objs.filter((o) => {
-        if (o.type !== INK || o.locked) return true;
-        const w = widthOf(o);
-        const rest = eraseStrokes(inkStrokes(o), w, px, py, x, y, radius);
-        if (!rest) return true;
-        hit = true;
-        if (!rest.length) return false;
-        o.strokes = rest;
-        Object.assign(o, inkBox(rest, w), { modified: Date.now() });
-        return true;
-      });
-      px = x;
-      py = y;
+      for (const { x, y } of points) {
+        page.objs = page.objs.filter((o) => {
+          if (o.type !== INK || o.locked) return true;
+          const w = widthOf(o);
+          const rest = eraseStrokes(inkStrokes(o), w, px, py, x, y, radius);
+          if (!rest) return true;
+          hit = true;
+          if (!rest.length) return false;
+          o.strokes = rest;
+          Object.assign(o, inkBox(rest, w), { modified: Date.now() });
+          return true;
+        });
+        px = x;
+        py = y;
+      }
       if (hit) {
         changed = true;
         store.touch({ pages: [pageId], live: true });
       }
     };
-    erase(e.x, e.y);
-    e.drag((x, y) => erase(x, y), () => {
+    erase([e]);
+    e.drag((_x, _y, move) => erase(app.viewer.trail(e.pv, move)), () => {
       if (changed) store.commit(before, 'Erase', { pages: [pageId] });
     });
     return true;

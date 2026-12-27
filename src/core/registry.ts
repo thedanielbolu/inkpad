@@ -52,6 +52,8 @@ export interface Tool {
   shortcut?: string;
   /** Tooltip / status hint while active. */
   hint?: string;
+  /** Replaces `hint` on touch screens when the gesture is different. */
+  touchHint?: string;
   /** CSS cursor over pages while active. */
   cursor?: string;
   /** When true the pdf.js text layer is selectable while this tool is active. */
@@ -76,6 +78,8 @@ export interface Tool {
   keyDown?(ev: KeyboardEvent, app: App): boolean | void;
   /** Stay active after creating something (default false: return to Select). */
   sticky?: boolean;
+  /** Freehand strokes: once a stylus is used, fingers scroll instead of drawing. */
+  freehand?: boolean;
 }
 
 // ------------------------------------------------------------------ objects
