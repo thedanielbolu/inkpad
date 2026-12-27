@@ -35,8 +35,7 @@ Last updated 2026-12-27 by Claude.
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
-- The owner's Mac runs a local build of PR #5 and [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) together, made before either was merged.
-  It says 0.4.0, build 0.4.0.1226, and isn't published. It doesn't have PR #7, PR #8 and PR #9.
+- The owner's Mac runs a local build with PR #5 to PR #9. It says 0.4.0, build 0.4.0.1227, and isn't published.
 
 ## Working on now
 
@@ -152,6 +151,21 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · New Mac app on the owner's Mac
+
+- At the owner's request, built the Apple silicon app from the code of this branch, which has PR #5 to PR #9, and
+  installed it on the owner's Mac in place of build 0.4.0.1226. On this branch I changed only this note.
+- Used the same two settings on the command line as on 2026-12-26: an ad-hoc signature and a build number of its own,
+  0.4.0.1227.
+- On the same code before building: typecheck, 604/604 tests and the build.
+- Checked in the packaged app: the start screen in light and dark. A text box, a highlight and a turned page after saving
+  and reopening. A signed PDF kept the same bytes when it was saved without a change, and after a change was undone.
+  Extracted, redacted and deleted pages of PDFs with shared pictures, a form, tags and videos, and searched the files.
+  Remove Hidden Information on a PDF with comments that InkPad didn't make. The installed copy starts normally and opens
+  a PDF the way Finder does.
+- Not checked: the Intel app, or a downloaded copy under quarantine.
+- Left: the website, which needs the owner's decision, and a Mac release.
 
 ### 2026-12-27 · Claude · `fix/media-of-missing-pages` · Merged with PR #5, then into `main`
 
