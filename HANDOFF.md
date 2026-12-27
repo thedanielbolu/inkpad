@@ -13,20 +13,16 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-27 by Claude.
 
-- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
-  at the owner's request.
-- `fix/hidden-info-keeps-text` makes Remove Hidden Information work on PDFs with comments from another app. The
-  pages stay text and the comments are really gone. [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) is open
-  and ready to merge when the owner decides. Typecheck, all 400 tests and the build pass.
-- `fix/removed-pages-leave-file` makes sure that nothing of a missing page stays in a file: after Extract, Split, Delete
-  and Replace, and when a page was redacted. [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) is open and ready to
-  merge after PR #7, which it builds on. Typecheck, all 450 tests and the build pass.
+- `main` is at v0.4.0 plus two fixes, merged on 2026-12-27 at the owner's request. Typecheck, all 450 tests and the build
+  pass. [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
+  from another app. [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays
+  in a file: after Extract, Split, Delete and Replace, and when a page was redacted.
 - [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, and
-  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6), signatures that survive another save, are open too. The copies
-  of this note on their branches describe them. All four merged together pass typecheck and all 580 tests.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have
-  these fixes yet.
+  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6), signatures that survive another save, are open. The copies
+  of this note on their branches describe them. Both now conflict with `main`, only in this note.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
+  (`c47cf4c`) on 2026-12-27 and has both fixes.
+- Both Mac downloads are linked from the start screen and the README. They don't have the fixes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -41,11 +37,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. PR #5, PR #6, PR #7 and PR #8 wait for the owner's decision. Merge PR #7 before PR #8. Apart from that, any order
-   works. Only this note conflicts: keep the log entries of all of them. PR #5's copy still lists Remove Hidden
-   Information under Known problems and Next up. Take that out.
-2. Publish a release with PR #7 and PR #8 soon. The site and Mac 0.4.0 still leave data of missing pages in files. The
-   owner decides whether to tell users. See Known problems.
+1. PR #5 and PR #6 wait for the owner's decision, in either order. Resolve the conflict in this note first: keep the log
+   entries of all branches. PR #5's copy still lists Remove Hidden Information under Known problems and Next up. Take
+   that out.
+2. Publish a Mac release with PR #7 and PR #8 soon. Mac 0.4.0 still leaves data of missing pages in files. The owner
+   decides whether to tell users. See Known problems.
 3. Take removed comments off the screen as well. See Known problems.
 4. Fix the four smaller problems that turned up on the way: links inside an inserted PDF, what pages inherit, fields
    without a box, and Reduce File Size. See Known problems.
@@ -77,10 +73,10 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   can keep a draft for the same file at a time.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
-- **Files made with 0.4.0** by extracting, splitting or deleting pages still have data of the missing pages in them,
-  although no viewer shows it. In some PDFs that also goes for images and field values of redacted pages. PR #8 only
-  changes how new files are made. Make those again from the original. If there is none, open the file with PR #8 and save
-  it with Remove Hidden Information.
+- **Files made with Mac 0.4.0**, or on the website before 2026-12-27, by extracting, splitting or deleting pages still have
+  data of the missing pages in them, although no viewer shows it. In some PDFs that also goes for images and field values
+  of redacted pages. PR #8 only changes how new files are made. Make those again from the original. If there is none, open
+  the file on the website and save it with Remove Hidden Information.
 - **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author, and
   form fields that are on no page.
 - **Links inside an inserted PDF** don't work after saving. pdf-lib copies the page they lead to a second time.
@@ -115,6 +111,20 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `docs/site-update` · PR #7 and PR #8 merged, website updated
+
+- At the owner's request, merged PR #7, pointed PR #8 to `main` and merged it too. `main` has the same content as
+  `2350d1f`. On that I had run typecheck and 450/450 tests, and tried extracting, deleting and redacting in the Mac app
+  from source.
+- At the owner's request, [deployed `main`](https://github.com/thedanielbolu/inkpad/actions/runs/52126744092) to GitHub Pages
+  with `pages.yml`. The live app is byte for byte the local build of `c47cf4c`.
+- On the live site, 15 runs with an empty browser profile: extracting a page, redacting a picture and removing a comment of
+  another app left nothing behind in the files.
+- For scripted checks: a window without animation frames, such as a hidden one, doesn't draw pages. Saving a redacted page
+  then waits until the window is visible again. It was like that before. Off-screen rendering avoids it. The scripts are
+  not in this repository.
+- Left: the conflicts in PR #5 and PR #6, and a Mac release. Only this note changed. No version change.
 
 ### 2026-12-27 · Claude · `fix/removed-pages-leave-file` · Missing pages leave the file
 
