@@ -4,14 +4,12 @@
  * Strategy
  *  - The primary source is loaded and modified in place, so its forms, bookmarks, metadata and
  *    links survive. Pages from other sources are copied in. Pages are re-ordered, rotated, duplicated
- *    and removed to match the working document.
+ *    and removed to match the working document. Nothing of removed pages stays (leftovers.ts).
  *  - Encrypted sources that no `prepareSource` hook could decrypt, pages a hook marks as 'raster'
  *    (e.g. redaction), and `rasterAll` exports are rendered by pdf.js and embedded as images.
  *  - Each object's ObjectType.export() draws it; then `decoratePage`, `finalizeDoc` and
  *    `postProcess` hooks run. The result is re-opened with pdf.js as a self-check; if pages lost
  *    content the export is retried with every page rasterised.
- *  - If pages were left out, everything that belongs to them is removed after the last `finalizeDoc`
- *    hook (leftovers.ts).
  */
 import {
   LineCapStyle,
