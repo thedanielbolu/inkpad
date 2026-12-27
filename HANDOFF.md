@@ -35,6 +35,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/removed-pages-leave-file` | The end of `build()` in `src/core/export.ts`, a new `src/core/leftovers.ts`, the clean-up in `src/features/protect/sanitize.ts` (`finalizeProtect` and the functions it calls), `writeOutline` in `src/features/navigate/bookmarks.ts`, new tests | 2026-12-27 |
 
 ## Next up
 
