@@ -138,9 +138,10 @@ saved as images. So a hook that takes annotations out on purpose has to name the
 
 pdf-lib writes every object it holds, so taking a page out of the document doesn't take it out of the file. When a page
 is missing, or was replaced by an image of it, `removeLeftovers` runs after the last `finalizeDoc` hook. It takes the
-page out of bookmarks, links, form fields, tags, page labels, layers and lists of fonts and images that pages share, and
-deletes what is left of it. A hook that takes something else out of the document has to set `opts.cleanUp`. Otherwise
-that stays in the file as well. Files that keep all their pages are written as they are.
+page out of bookmarks, links, buttons, form fields, tags, page labels, layers, the document's lists of files and videos,
+and lists of fonts and images that pages share, and deletes what is left of it. A hook that takes something else out of
+the document has to set `opts.cleanUp`. Otherwise that stays in the file as well. Files that keep all their pages are
+written as they are.
 
 ## Modes and command ids
 
