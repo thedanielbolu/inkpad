@@ -25,7 +25,7 @@ export function copyPages(to: PDFDocument, from: PDFDocument, indices: number[],
   const pages = from.getPages();
   const indexOf = new Map<PDFObject, number>(pages.map((p, i) => [p.ref, i]));
 
-  // Every round copies a page once.
+  // Second copies are made in a second round, and so on.
   const rounds = [new Map<number, PDFRef>()];
   const refs = indices.map((i) => {
     let round = rounds.find((r) => !r.has(i));

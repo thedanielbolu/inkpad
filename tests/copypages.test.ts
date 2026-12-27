@@ -348,6 +348,7 @@ describe('links on inserted pages', () => {
     const { objects, pages } = await raw(disk[0]);
     expect([objects('Page'), pages.length]).toEqual([6, 6]);
     expect(objects('StructElem')).toBe(2); // those of the open document
+    expect(pages[2].node.keys()).not.toContain(N('Thumb'));
     const shown = await view(disk[0]);
     expect(shown[1].links).toEqual([...times(4, 2, 3, 4, 5), null]);
     expect(shown[2].links).toEqual([...times(4, 2, 3, 4, 5), 'https://example.com/']);
