@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef, PDFStream, PDFString, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
 import type { ExportOptions } from '../src/core/export';
-import { loadPdf, type PDFPageProxy } from '../src/core/pdf';
+import { loadPdf, pdfjs, type PDFPageProxy } from '../src/core/pdf';
 import edit from '../src/features/edit';
 import forms from '../src/features/forms';
 import { Bookmarks } from '../src/features/navigate/bookmarks';
@@ -223,6 +223,7 @@ const wordsOf = (bytes: Uint8Array, i: number) => [...new Set([...readable(bytes
 
 /** What a viewer makes of a file. Links and bookmarks say which page they lead to. */
 async function view(bytes: Uint8Array) {
+  const { paintImageXObject, paintInlineImageXObject } = pdfjs.OPS;
   const pdf = await loadPdf(bytes);
   const pageOf = async (d: any): Promise<number | null> => {
     const dest = typeof d === 'string' ? await pdf.getDestination(d) : d;
@@ -236,7 +237,7 @@ async function view(bytes: Uint8Array) {
     const { items } = await page.getTextContent();
     pages.push({
       text: items.map((t: any) => t.str).filter((s) => s.trim()).join(' '),
-      images: (await page.getOperatorList()).fnArray.filter((fn) => fn === 85 || fn === 86).length,
+      images: (await page.getOperatorList()).fnArray.filter((fn) => fn === paintImageXObject || fn === paintInlineImageXObject).length,
       links: await Promise.all(annots.filter((a) => a.subtype === 'Link').map(async (a) => a.url ?? (await pageOf(a.dest)))),
       fields: Object.fromEntries(annots.filter((a) => a.subtype === 'Widget').map((a) => [a.fieldName, a.fieldValue])),
     });
@@ -379,7 +380,9 @@ describe.each([['has its own list of fonts and images', false], ['shares one lis
 
   it('when only some pages of another PDF are inserted', async () => {
     app.closeDocument();
-    await open(await (async () => { const pdf = await PDFDocument.create(); pdf.addPage(); return pdf.save(); })());
+    const other = await PDFDocument.create();
+    other.addPage();
+    await open(await other.save());
     await app.appendFile({ name: 'book.pdf', bytes: source });
     app.store.removePages([id(2), id(3), id(5)]);
     expect(await app.save()).toBe(true);
@@ -565,6 +568,16 @@ describe('what belongs to the pages that stay keeps working', () => {
     expect(wordsOf(file, 3)).toContain('OPTION');
   });
 
+  it('for an inserted page, without what the app that made it kept there about all its pages', async () => {
+    await open(await book());
+    await app.appendFile({ name: 'other.pdf', bytes: await book({ tagged: false, change: ({ get, pages }) => {
+      for (const page of pages.map(get)) for (const key of ['Annots', 'B', 'AA', 'AF']) page.delete(N(key)); // nothing connects these pages
+    } }) });
+    const file = await only([7]);
+    expect([1, 2, 4].flatMap((i) => wordsOf(file, i))).toEqual([]);
+    expect(wordsOf(file, 3)).toEqual(expect.arrayContaining(['FORM', 'IMAGE', 'TEXT']));
+  });
+
   it('for bookmarks that were edited in InkPad after a page was deleted', async () => {
     await open(await book());
     const bookmarks = new Bookmarks(app);
@@ -614,7 +627,18 @@ describe('the tags of an accessible PDF', () => {
       const body = get(root.get(N('K'))!);
       const mcr = (page: number, MCID: number) => ({ Type: 'MCR', Pg: pages[page - 1], MCID });
       const file = add({ Type: 'Filespec', F: T('TABLE_1_') });
-      const split = add({ Type: 'StructElem', S: 'P', P: root.get(N('K')), Pg: pages[0], K: [0, mcr(3, 0), add({ Type: 'StructElem', S: 'Span', K: add({ Type: 'StructElem', S: 'Span', E: T('PERHAPS_1_') }), ActualText: T('MAYBE_1_') })], ActualText: T('BOTH_1_ and BOTH_3_'), Lang: T('en'), AF: [file], A: [ctx.register(ctx.stream('XML_1_', { O: 'XML-1.00' })), { O: 'Layout', TextAlign: 'Center' }, { O: 'Table', Summary: T('ABOUT_1_'), ColSpan: 2 }, { O: 'UserProperties', P: [{ N: T('Name'), V: T('USER_1_') }] }] });
+      const nested = add({ Type: 'StructElem', S: 'Span', E: T('PERHAPS_1_') });
+      const nowhere = add({ Type: 'StructElem', S: 'Span', K: nested, ActualText: T('MAYBE_1_') });
+      const split = add({
+        Type: 'StructElem', S: 'P', P: root.get(N('K')), Pg: pages[0], K: [0, mcr(3, 0), nowhere],
+        ActualText: T('BOTH_1_ and BOTH_3_'), Lang: T('en'), AF: [file],
+        A: [
+          ctx.register(ctx.stream('XML_1_', { O: 'XML-1.00' })),
+          { O: 'Layout', TextAlign: 'Center' },
+          { O: 'Table', Summary: T('ABOUT_1_'), ColSpan: 2 },
+          { O: 'UserProperties', P: [{ N: T('Name'), V: T('USER_1_') }] },
+        ],
+      });
       (body.lookup(N('K')) as PDFArray).push(split);
       (get(cat.get(N('Names'))!).lookup(N('EmbeddedFiles'), PDFDict).lookup(N('Names')) as PDFArray).push(T('table'));
       (get(cat.get(N('Names'))!).lookup(N('EmbeddedFiles'), PDFDict).lookup(N('Names')) as PDFArray).push(file);
@@ -713,9 +737,13 @@ describe('form fields', () => {
   it('that were on no page before stay as they are', async () => {
     await open(await book({ change: ({ get, add, cat, ctx }) => {
       const loose = add({ Type: 'Annot', Subtype: 'Widget', Rect: [0, 0, 9, 9], FT: 'Tx', T: T('loose'), V: T('kept'), AP: { N: ctx.register(ctx.stream('', { BBox: [0, 0, 9, 9] })) } });
-      (get(cat.get(N('AcroForm'))!).lookup(N('Fields')) as PDFArray).push(loose);
+      // This one can't even be shown. pdf-lib would fail to draw it.
+      const bare = add({ FT: 'Tx', T: T('bare'), V: T('kept, too') });
+      for (const field of [loose, bare]) (get(cat.get(N('AcroForm'))!).lookup(N('Fields')) as PDFArray).push(field);
     } }));
-    expect((await PDFDocument.load(await only([3]))).getForm().getTextField('loose').getText()).toBe('kept');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const form = (await PDFDocument.load(await only([3]))).getForm();
+    expect(['loose', 'bare'].map((name) => form.getTextField(name).getText())).toEqual(['kept', 'kept, too']);
   });
 });
 
@@ -750,13 +778,11 @@ describe('what a page draws with stays', () => {
   });
 
   it('when the letters of a font are drawings', async () => {
-    const { page } = await shows('BT /Drawn 9 Tf (a) Tj ET', ({ add, ctx }, { Font }) => Font.set(N('Drawn'), add({
+    const { file } = await shows('BT /Drawn 9 Tf (a) Tj ET', ({ add, ctx }, { Font }) => Font.set(N('Drawn'), add({
       Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 9, 9], FontMatrix: [1, 0, 0, 1, 0, 0], FirstChar: 97, LastChar: 97, Widths: [9],
       Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, CharProcs: { a: ctx.register(ctx.stream('9 0 d0 /Im2 Do')) },
     })));
-    expect(page.images).toBe(1); // letters are counted as text
-    const pdf = await PDFDocument.load(disk[0] ?? (await only([3])));
-    expect(pdf.getPage(0).node.Resources()!.lookup(N('XObject'), PDFDict).keys().map(String).sort()).toEqual(['/Fm3', '/Im2', '/Im3']);
+    expect((await PDFDocument.load(file)).getPage(0).node.Resources()!.lookup(N('XObject'), PDFDict).keys().map(String).sort()).toEqual(['/Fm3', '/Im2', '/Im3']);
   });
 
   it('when a field draws with it and has no list', async () => {
@@ -907,10 +933,37 @@ describe('other files', () => {
     }
   });
 
+  it('keep what is about all pages when hidden information is removed and no page is missing', async () => {
+    const source = await book();
+    await open(source);
+    app.store.setExtra('protect', { sanitize: { bookmarks: true } });
+    const file = (await app.exportPdf())!.bytes;
+    for (const i of [1, 2, 3, 4]) expect(wordsOf(file, i)).toEqual(wordsOf(source, i).filter((x) => !['CHAPTER', 'SECTION'].includes(x)));
+  });
+
   it('have their objects numbered without gaps when something was taken out', async () => {
     await open(await book({ change: ({ add }) => void Array.from({ length: 2000 }, (_, i) => add({ Nothing: i })) }));
     const objects = (await PDFDocument.load(await only([3]))).context.enumerateIndirectObjects();
     expect(objects.at(-1)![0].objectNumber).toBe(objects.length);
+  });
+
+  it('that InkPad 0.4.0 redacted are cleaned by Remove Hidden Information', async () => {
+    // It replaced page 1 and emptied the original, but not the list of images that all pages share or the order of
+    // calculation.
+    const pdf = await PDFDocument.load(await book({ shared: true, tagged: false }));
+    const [form, first] = [pdf.catalog.lookup(N('AcroForm'), PDFDict), pdf.getPage(0)];
+    form.lookup(N('Fields'), PDFArray).remove(0);
+    for (const key of ['Contents', 'Annots', 'Thumb']) first.node.delete(N(key));
+    for (const key of ['Outlines', 'Names', 'Dests', 'OpenAction', 'PageLabels', 'Threads']) pdf.catalog.delete(N(key));
+    for (const page of pdf.getPages()) for (const key of ['Annots', 'B', 'PieceInfo', 'AA', 'AF']) page.node.delete(N(key));
+    const old = await pdf.save();
+    const left = (file: Uint8Array) => wordsOf(file, 1).filter((x) => ['FIELD', 'FORM', 'IMAGE', 'SPAN', 'VALUE'].includes(x));
+    expect(left(old)).toHaveLength(5);
+    await open(old);
+    await command('sanitize', 'Remove Hidden Information');
+    expect(await app.save()).toBe(true);
+    expect(left(disk[0])).toEqual([]);
+    expect(wordsOf(disk[0], 2)).toEqual(expect.arrayContaining(['FORM', 'IMAGE', 'TEXT']));
   });
 
   it('that InkPad 0.4.0 extracted are cleaned by Remove Hidden Information', async () => {

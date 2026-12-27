@@ -111,19 +111,19 @@ function namesIn(streams: Value[]): Set<string> | null {
 const PICKED = ['ExtGState', 'Font', 'Pattern', 'Properties', 'Shading', 'XObject'].map(N);
 
 /**
- * Delete every object that can't be reached from the trailer. Returns how many were removed.
+ * Delete every object that nothing needs, and those in `gone` no matter what refers to them. `renumber` then clears the
+ * references that lead nowhere.
  *
- * With `gone`, those objects are deleted no matter what refers to them. What the pages could draw with but don't is
- * deleted as well, because it can be from a missing page: many apps write one list of fonts and images for all pages.
- * The same goes for layers with nothing on them. `renumber` then clears the references that lead nowhere.
+ * What the pages could draw with but don't goes as well. It can be from a page that is not in the file any more, because
+ * many apps write one list of fonts and images for all pages. The same goes for layers with nothing on them.
  */
-export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number {
+export function collectGarbage(pdf: PDFDocument, gone: Set<PDFObject> = new Set()) {
   const { context: ctx, catalog: cat } = pdf;
   const { look, dict, list } = reader(ctx);
   const kept = new Set<PDFObject>();
   const todo: PDFObject[] = [];
   const add = (v: Value) => {
-    if (!v || kept.has(v) || gone?.has(v)) return;
+    if (!v || kept.has(v) || gone.has(v)) return;
     if (!(v instanceof PDFRef || v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream || v instanceof PDFInvalidObject)) return;
     kept.add(v);
     todo.push(v);
@@ -220,29 +220,21 @@ export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number 
       else if (o instanceof PDFInvalidObject) refsIn(o).forEach(add);
       else {
         const d = o instanceof PDFStream ? o.dict : (o as PDFDict);
-        const done = gone && resourcesOf(o, d);
+        const done = resourcesOf(o, d);
         for (const [key, v] of d.entries()) if (!done || key !== N(done)) add(v);
       }
     }
   };
   for (const v of Object.values(ctx.trailerInfo)) add(v);
   run();
-  if (gone) {
-    for (let before = ''; before !== (before = `${looked.size} ${loose?.size}`); run()) for (const res of [...looked.keys()]) draws(res, loose);
-    const layers = dict(cat.get(N('OCProperties')));
-    if (layers) keepLayers(layers, reader(ctx), (v) => kept.has(v));
-    add(cat.get(N('OCProperties')));
-    run();
-    for (const { d, used } of entries.values()) if (!kept.has(d)) for (const key of d.keys()) if (!used.has(key)) d.delete(key);
-  }
-
-  let removed = 0;
-  for (const [ref] of ctx.enumerateIndirectObjects()) {
-    if (kept.has(ref) || listed.has(ref)) continue;
-    ctx.delete(ref);
-    removed++;
-  }
-  return removed;
+  // Each resource that comes into use this way can mention further names.
+  for (let before = ''; before !== (before = `${looked.size} ${loose?.size}`); run()) for (const res of [...looked.keys()]) draws(res, loose);
+  const layers = dict(cat.get(N('OCProperties')));
+  if (layers) keepLayers(layers, reader(ctx), (v) => kept.has(v));
+  add(cat.get(N('OCProperties')));
+  run();
+  for (const { d, used } of entries.values()) if (!kept.has(d)) for (const key of d.keys()) if (!used.has(key)) d.delete(key);
+  for (const [ref] of ctx.enumerateIndirectObjects()) if (!kept.has(ref) && !listed.has(ref)) ctx.delete(ref);
 }
 
 /**

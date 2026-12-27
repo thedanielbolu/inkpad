@@ -19,19 +19,14 @@ function pagesOf(pdf: PDFDocument) {
   return pages;
 }
 
-/** Pages in the file that no viewer shows, because they are not in the page tree. */
-export function orphanPages(pdf: PDFDocument): PDFRef[] {
-  const live = new Set(pagesOf(pdf).map((p) => p.ref));
-  return pdf.context.enumerateIndirectObjects().flatMap(([ref, o]) => (o instanceof PDFDict && is(o, 'Type', 'Page') && !live.has(ref) ? [ref] : []));
-}
-
 /**
- * Take everything out of `pdf` that belongs to pages it no longer has. Flush the document first, and don't change it
- * afterwards. `before` holds the pages it had when it was opened. `now` says for each page it has now which of those it
- * was, and is undefined for a page that came from somewhere else.
+ * Take everything out of `pdf` that belongs to pages it no longer has, and everything that nothing needs. Flush the
+ * document first, and don't change it afterwards. `before` holds the pages it had when it was opened. `now` says for each
+ * page it has now which of those it was, and is undefined for a page that came from somewhere else. `leftOut`: pages are
+ * missing. If not, there can still be some that another app, or an older InkPad, only took out of the page tree.
  */
-export function removeLeftovers(pdf: PDFDocument, before: PDFRef[], now: (number | undefined)[]) {
-  new Leftovers(pdf, before, now).remove();
+export function removeLeftovers(pdf: PDFDocument, before: PDFRef[], now: (number | undefined)[], leftOut = true) {
+  new Leftovers(pdf, before, now).remove(leftOut);
 }
 
 /** What is left of a tag: 'cut' if only a link was in it that was taken off a page that stays. */
@@ -73,17 +68,19 @@ class Leftovers {
     this.live = new Set(this.pages.map((p) => p.ref));
   }
 
-  remove() {
+  remove(leftOut: boolean) {
     this.findGone();
     this.destinations();
     this.links();
     this.form();
-    this.tags();
-    this.bookmarks();
-    this.labels();
-    this.articles();
-    this.attachments();
-    this.appData();
+    if (leftOut || this.gone.size) {
+      this.tags();
+      this.bookmarks();
+      this.labels();
+      this.articles();
+      this.attachments();
+      this.appData();
+    }
     collectGarbage(this.pdf, this.gone);
   }
 
@@ -94,13 +91,15 @@ class Leftovers {
       if (old && !live.has(old) && !moved.has(old)) moved.set(old, pages[i].ref);
     });
     for (const p of pages) for (const v of this.list(p.node.get(N('Annots')))) shown.add(v);
-    const missing = new Set<PDFObject>([...this.before.filter((ref) => !live.has(ref)), ...orphanPages(this.pdf)]);
+    const objects = this.ctx.enumerateIndirectObjects();
+    const missing = new Set<PDFObject>(this.before.filter((ref) => !live.has(ref)));
+    for (const [ref, o] of objects) if (o instanceof PDFDict && is(o, 'Type', 'Page') && !live.has(ref)) missing.add(ref);
     for (const ref of missing) {
       gone.add(ref);
       for (const v of this.list(this.dict(ref)?.get(N('Annots')))) if (!shown.has(v)) gone.add(v);
     }
     // Other things say themselves which page they are on, such as the parts of an article.
-    for (const [ref, o] of this.ctx.enumerateIndirectObjects()) {
+    for (const [ref, o] of objects) {
       const page = o instanceof PDFDict ? o.get(N('P')) : undefined;
       if (page && missing.has(page) && !shown.has(ref)) gone.add(ref);
     }

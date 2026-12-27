@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
 import { collectGarbage } from '../src/core/garbage';
-import { orphanPages, removeLeftovers } from '../src/core/leftovers';
+import { removeLeftovers } from '../src/core/leftovers';
 import feature from '../src/features/protect';
 import type { Page, TextItem } from '../src/core/types';
 import { compileQuery, luhnValid, matchItems, matchString, type CompiledQuery } from '../src/features/protect/patterns';
@@ -198,9 +198,7 @@ describe('sanitize and clean-up', () => {
     const before = saved.getPages().map((p) => p.ref);
     saved.removePage(0);
     saved.insertPage(0, [200, 200]);
-    expect(orphanPages(saved)).toEqual([before[0]]);
     removeLeftovers(saved, before, [0, 1]);
-    expect(orphanPages(saved)).toEqual([]);
     const again = await PDFDocument.load(await saved.save({ useObjectStreams: false }));
     expect(again.getPageCount()).toBe(2);
     const ref = contents as any;
