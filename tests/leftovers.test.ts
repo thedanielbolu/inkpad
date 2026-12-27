@@ -54,7 +54,11 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
   const stream = (s: string, dict: Dict) => ctx.register(ctx.flateStream(s, dict));
   const form = (draw: string) => stream(draw, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 20], Resources: { Font: { F0: font } } });
   const says = (s: string) => form(`BT /F0 9 Tf (${s}) Tj ET`);
+  const everyone = (what: string) => T(each((i) => w(what, i)).join(' '));
   const image = (s: string) => stream(s, { Type: 'XObject', Subtype: 'Image', Width: s.length, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8 });
+
+  /** An action that goes to the page after page `i`. */
+  const goes = (i: number) => ({ S: 'GoTo', D: T(w('PLACE', (i % 4) + 1)) });
 
   // What is on the pages, and in the lists of what they can draw with.
   const layers = each((i) => add({ Type: 'OCG', Name: T(w('LAYER', i)) }));
@@ -75,7 +79,7 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
     leaf.set(N('Resources'), common || ctx.obj({ Font: { F0: font }, ...lists[i - 1] }));
     leaf.set(N('StructParents'), ctx.obj(i - 1));
     leaf.set(N('Thumb'), image(w('THUMB', i)));
-    leaf.set(N('AF'), ctx.obj([]));
+    leaf.set(N('AA'), ctx.obj({ O: goes(i) }));
   });
   const onPage = each((): PDFRef[] => []);
   const annot = (i: number, dict: Dict) => {
@@ -91,7 +95,7 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
     get(ref).set(N('Popup'), annot(i, { Subtype: 'Popup', Parent: ref, Contents: T(w('NOTE', i)) }));
     return ref;
   });
-  const own = each((i) => annot(i, { Subtype: 'Widget', FT: 'Tx', T: T(w('FIELD', i)), V: T(w('VALUE', i)), TU: T(w('TIP', i)), DA: T('/F0 9 Tf 0 g'), AP: { N: says(w('VALUE', i)) } }));
+  const own = each((i) => annot(i, { Subtype: 'Widget', FT: 'Tx', T: T(w('FIELD', i)), V: T(w('VALUE', i)), TU: T(w('TIP', i)), DA: T('/F0 9 Tf 0 g'), AP: { N: says(w('VALUE', i)) }, AA: { Fo: goes(i) } }));
   const everywhere = add({ FT: 'Tx', T: T('everywhere'), V: T('same'), DA: T('/F0 9 Tf 0 g') });
   get(everywhere).set(N('Kids'), ctx.obj(each((i) => annot(i, { Subtype: 'Widget', Parent: everywhere, AP: { N: says('same') } }))));
   const choice = add({ FT: 'Btn', Ff: 49152, T: T('choice'), V: '2', Opt: each((i) => T(w('OPTION', i))) });
@@ -112,8 +116,11 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
   each((i, page) => get(page).set(N('AF'), ctx.obj([files[i - 1]])));
   cat.set(N('Names'), add({
     Dests: { Kids: [[1, 2], [3, 4]].map(([a, b]) => add({ Limits: [T(w('PLACE', a)), T(w('PLACE', b))], Names: [...place(a), ...place(b)] })) },
+    Pages: { Names: each((i, page) => [T(w('NAMED', i)), page]).flat() },
     EmbeddedFiles: { Names: [T('0'), file(0), ...each((i) => [T(w('ATTACHED', i)), files[i - 1]]).flat()] },
+    URLS: { Names: [T('web'), { T: everyone('WEBPAGE') }] },
   }));
+  cat.set(N('SpiderInfo'), ctx.obj({ C: [{ URL: everyone('WEBPAGE') }] }));
   cat.set(N('Dests'), add(Object.fromEntries(each((i, page) => [w('OLDPLACE', i), [page, 'Fit']]))));
 
   // Bookmarks: a chapter for each page, with sections on all pages.
@@ -137,7 +144,6 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
   cat.set(N('PageMode'), N('UseOutlines'));
 
   // Things about the whole document.
-  const everyone = (what: string) => T(each((i) => w(what, i)).join(' '));
   cat.set(N('OpenAction'), ctx.obj([pages[0], 'Fit']));
   cat.set(N('PageLabels'), ctx.obj({ Nums: each((i) => [i - 1, { S: 'D', St: 7, P: T(w('LABEL', i)) }]).flat() }));
   cat.set(N('OCProperties'), ctx.obj({ OCGs: layers, D: { Order: [T('Layers'), layers], ON: layers } }));
@@ -160,6 +166,7 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
     const parents: [number, PDFObject][] = [];
     const ids: PDFObject[] = [];
     const rows: PDFRef[] = [];
+    const texts: PDFRef[] = [];
     let key = 4;
     const sections = each((i, Pg) => {
       const section = ctx.nextRef();
@@ -168,16 +175,18 @@ async function book({ shared = false, tagged = true, change }: { shared?: boolea
       const cell = tag('TR', table, { Pg, K: 2, E: T(w('EXPANSION', i)) });
       const things = [notes[i - 1], own[i - 1], ...links[i - 1]].map((Obj) => {
         get(Obj).set(N('StructParent'), ctx.obj(key));
-        const t = tag('Annot', section, { K: { Type: 'OBJR', Pg, Obj }, Alt: T(w('ALTANNOT', i)) });
+        const t = tag('Annot', section, { K: { Type: 'OBJR', Obj }, Alt: T(w('ALTANNOT', i)) });
         parents.push([key++, t]);
         return t;
       });
       parents.push([i - 1, ctx.obj([p, figure, cell])]);
       ids.push(T(w('ID', i)), p);
       rows.push(cell);
+      texts.push(p);
       ctx.assign(section, ctx.obj({ Type: 'StructElem', S: 'Sect', P: body, T: T(w('PART', i)), K: [p, figure, ...things] }));
       return section;
     });
+    texts.forEach((p, k) => get(p).set(N('Ref'), ctx.obj([texts[(k + 1) % 4]])));
     parents.sort((a, b) => a[0] - b[0]);
     ctx.assign(table, ctx.obj({ Type: 'StructElem', S: 'Table', P: body, Alt: everyone('SUMMARY'), A: { O: 'Table', Summary: everyone('SUMMARY') }, K: rows }));
     ctx.assign(body, ctx.obj({ Type: 'StructElem', S: 'Document', P: root, T: everyone('SUMMARY'), K: [...sections, table] }));
@@ -340,9 +349,9 @@ function redact(i: number) {
 // ------------------------------------------------------------------ tests
 
 /** What a page that stays loses, because it also says something about other pages. */
-const SHARED_WORDS = ['ARTICLE', 'PRIVATE', 'RECIPIENT', 'SUMMARY'];
+const SHARED_WORDS = ['ARTICLE', 'PRIVATE', 'RECIPIENT', 'SUMMARY', 'WEBPAGE'];
 /** What doesn't come along when a page is inserted into another document, such as links to other pages. */
-const ABOUT = ['ACTUAL', 'ALT', 'ALTANNOT', 'ATTACHED', 'CHAPTER', 'EXPANSION', 'ID', 'LABEL', 'LINKTO', 'OLDPLACE', 'PART', 'PLACE', 'SECTION', 'TITLE'];
+const ABOUT = ['ACTUAL', 'ALT', 'ALTANNOT', 'ATTACHED', 'CHAPTER', 'EXPANSION', 'ID', 'LABEL', 'LINKTO', 'NAMED', 'OLDPLACE', 'PART', 'PLACE', 'SECTION', 'TITLE'];
 
 describe.each([['has its own list of fonts and images', false], ['shares one list with all pages', true]])('when each page %s, nothing of a missing page is in the file', (_how, shared) => {
   let source: Uint8Array;
@@ -414,16 +423,40 @@ describe('what belongs to the pages that stay keeps working', () => {
     expect(labels).toEqual(['LABEL_3_7', 'LABEL_2_7', 'LABEL_3_7']);
   });
 
+  it('and what was added in InkPad is in the file', async () => {
+    await open(await book({ shared: true }));
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const { id: asset } = app.store.addAsset({ url: png, mime: 'image/png', w: 1, h: 1 } as any);
+    const at = { x: 300, y: 300, w: 200, h: 24 };
+    app.store.addObj(id(3), { ...at, type: 'image', asset, rotation: 0 });
+    app.store.addObj(id(3), { ...at, type: 'link', target: id(4) });
+    app.store.addObj(id(3), { ...at, type: 'link', target: id(1) });
+    app.store.addObj(id(3), { ...at, type: 'formfield', kind: 'text', name: 'added', value: 'by hand', h: 24 });
+    app.registerExportHook({ id: 'test', decoratePage: (ctx) => ctx.drawText('drawn on it', { x: 72, y: 700, size: 12 }) });
+    const { pages } = await view(await only([3, 4]));
+    expect(pages[0].text).toContain('drawn on it');
+    expect(pages[0].images).toBe(2);
+    expect(pages[0].links.at(-1)).toBe(2); // the link to page 1 is not in the file
+    expect(pages[0].fields).toMatchObject({ added: 'by hand', FIELD_3_: 'VALUE_3_' });
+  });
+
   it('for links and bookmarks that give a page by its number, or start with something else', async () => {
     await open(await book({ change: ({ annot, get, cat, ctx }) => {
+      const tag = (i: number) => get(cat.get(N('StructTreeRoot'))!).lookup(N('IDTree'), PDFDict).lookup(N('Names'), PDFArray).get(2 * i - 1);
       annot(3, { Subtype: 'Link', Dest: [3, 'Fit'] });
       annot(3, { Subtype: 'Link', Dest: [0, 'Fit'] });
+      annot(3, { Subtype: 'Link', A: { S: 'GoTo', SD: [tag(1), 'Fit'] } });
+      annot(3, { Subtype: 'Link', A: { S: 'GoTo', SD: [tag(3), 'Fit'] } });
       annot(3, { Subtype: 'Link', A: { S: 'URI', URI: T('https://example.com/first'), Next: { S: 'GoTo', D: [0, 'Fit'] } } });
       annot(3, { Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: T('button'), A: { S: 'GoTo', D: [0, 'Fit'] }, AP: { N: ctx.register(ctx.stream('0 0 9 9 re f', { BBox: [0, 0, 9, 9] })) } });
       get(get(cat.get(N('Outlines'))!).get(N('First'))!).set(N('Dest'), ctx.obj([2, 'Fit']));
     } }));
-    const { pages, bookmarks } = await view(await only([3, 4]));
-    expect(pages[0].links).toEqual([1, 2, 1, 2, 1, 2, 'https://example.com/URL_3_', 2, 'https://example.com/first']);
+    const file = await only([3, 4]);
+    const { pages, bookmarks } = await view(file);
+    // pdf.js doesn't follow the link to a tag, but it is there.
+    expect(pages[0].links).toEqual([1, 2, 1, 2, 1, 2, 'https://example.com/URL_3_', 2, null, 'https://example.com/first']);
+    const pdf = await PDFDocument.load(file);
+    expect(pdf.getPage(0).node.Annots()!.asArray().filter((a) => (pdf.context.lookup(a) as PDFDict).lookupMaybe(N('A'), PDFDict)?.has(N('Next')))).toEqual([]);
     expect(pages[0].fields).toHaveProperty('button');
     expect(bookmarks[0].slice(0, 2)).toEqual(['CHAPTER_1_', 1]);
   });
@@ -458,13 +491,87 @@ describe('what belongs to the pages that stay keeps working', () => {
     expect(root.lookup(N('Last'), PDFDict).lookup(N('Prev'), PDFDict).lookup(N('Title'))).toEqual(T('4: SECTION_3_'));
   });
 
+  it('for the document as a whole, unless it was about a missing page', async () => {
+    await open(await book({ change: ({ get, cat, ctx, add, pages }) => {
+      // Page 1 comes first. An article runs over pages 3 and 4. The file of page 1 belongs to the document as well.
+      cat.set(N('Outlines'), add({ Type: 'Outlines' }));
+      const first = add({ Title: T('first'), Parent: cat.get(N('Outlines')), Dest: [pages[0], 'Fit'] });
+      for (const key of ['First', 'Last']) get(cat.get(N('Outlines'))!).set(N(key), first);
+      const story = add({ Type: 'Thread', I: { Title: T('STORY_3_') } });
+      const parts = [2, 3].map((k) => add({ Type: 'Bead', T: story, P: pages[k], R: [0, 0, 9, 9] }));
+      parts.forEach((part, k) => {
+        for (const key of ['N', 'V']) get(part).set(N(key), parts[1 - k]);
+        get(pages[k + 2]).lookup(N('B'), PDFArray).push(part);
+      });
+      get(story).set(N('F'), parts[0]);
+      cat.lookup(N('Threads'), PDFArray).push(story);
+      cat.set(N('AF'), ctx.obj(get(pages[0]).lookup(N('AF'), PDFArray).asArray()));
+    } }));
+    const read = async (pages: number[]) => {
+      const file = await only(pages);
+      const pdf = await PDFDocument.load(file);
+      return { file, catalog: pdf.catalog, articles: pdf.catalog.lookupMaybe(N('Threads'), PDFArray)?.size(), parts: pdf.getPages().map((p) => p.node.lookupMaybe(N('B'), PDFArray)?.size()) };
+    };
+    const without = await read([3, 4]);
+    expect([without.catalog.has(N('OpenAction')), without.catalog.has(N('Outlines')), String(without.catalog.get(N('PageMode')))]).toEqual([false, false, '/UseNone']);
+    expect([without.articles, without.parts, wordsOf(without.file, 3).includes('STORY')]).toEqual([1, [1, 1], true]);
+    expect(wordsOf(without.file, 1)).toEqual(['ATTACHED', 'FILE', 'FILENAME']);
+    const one = await read([1, 3]);
+    expect([one.catalog.has(N('OpenAction')), one.catalog.has(N('Outlines')), String(one.catalog.get(N('PageMode')))]).toEqual([true, true, '/UseOutlines']);
+    expect([one.articles, one.parts, wordsOf(one.file, 3).includes('STORY')]).toEqual([undefined, [undefined, undefined], false]);
+  });
+
+  it('for page labels, also when pages from elsewhere are in between', async () => {
+    await open(await book({ change: ({ cat, ctx }) => {
+      const nums = [0, { S: 'r' }, 2, { P: T('A-'), S: 'D', St: 8 }];
+      cat.set(N('PageLabels'), ctx.obj({ Kids: [ctx.register(ctx.obj({ Nums: nums }))] }));
+    } }));
+    expect((await view(await only([1, 2, 3, 4]))).labels).toEqual(['i', 'ii', 'A-8', 'A-9']);
+    expect((await view(await only([2, 4]))).labels).toEqual(['ii', 'A-9']);
+    expect((await view(await only([4, 3, 2]))).labels).toEqual(['A-9', 'A-8', 'ii']);
+    const file = await only([2, 3, 4]);
+    expect((await view(file)).labels).toEqual(['ii', 'A-8', 'A-9']);
+    const labels = (await PDFDocument.load(file)).catalog.lookup(N('PageLabels'), PDFDict).lookup(N('Nums'), PDFArray);
+    expect(labels.size()).toBe(4); // the last page goes on counting
+    await app.appendFile({ name: 'other.pdf', bytes: await book() });
+    expect((await view(await only([2, 5, 6, 4]))).labels).toEqual(['ii', '2', '3', 'A-9']);
+  });
+
+  it('for inserted pages, except links to other pages, which never do', async () => {
+    await open(await book());
+    await app.appendFile({ name: 'other.pdf', bytes: await book({ change: ({ annot }) => annot(3, { Subtype: 'Link', Dest: [0, 'Fit'] }) }) });
+    const file = await only([1, 7]);
+    const { pages } = await view(file);
+    expect(pages[0].links).toEqual([1, 1, 1, 'https://example.com/URL_1_']);
+    expect(pages[1].links).toEqual(['https://example.com/URL_3_']);
+    expect(pages[1].fields).toMatchObject({ FIELD_3_: 'VALUE_3_', everywhere: 'same' });
+    // What is on a page says so.
+    const pdf = await PDFDocument.load(file);
+    for (const page of pdf.getPages()) for (const a of page.node.Annots()!.asArray()) expect((pdf.context.lookup(a) as PDFDict).get(N('P'))).toBe(page.ref);
+  });
+
+  it('for a field of an inserted page, without its boxes on other pages, even if they do not say where they are', async () => {
+    await open(await book());
+    await app.appendFile({ name: 'other.pdf', bytes: await book({ change: ({ get, pages }) => {
+      // Only the fields connect these pages.
+      for (const page of pages.map(get)) {
+        const annots = page.lookup(N('Annots'), PDFArray);
+        for (let k = annots.size() - 1; k >= 0; k--) get(annots.get(k)).get(N('Subtype')) === N('Link') ? annots.remove(k) : get(annots.get(k)).delete(N('P'));
+        page.delete(N('B'));
+      }
+    } }) });
+    const file = await only([7]);
+    expect([1, 2, 4].flatMap((i) => wordsOf(file, i))).toEqual([]);
+    expect(wordsOf(file, 3)).toContain('OPTION');
+  });
+
   it('for bookmarks that were edited in InkPad after a page was deleted', async () => {
     await open(await book());
     const bookmarks = new Bookmarks(app);
     app.store.removePages([id(1)]);
     const tree = await (bookmarks as any).editable();
     const heading = (title: string, children: any[] = []) => ({ id: title, title, children });
-    app.store.setExtra('navigate', { outline: [...tree, heading('Empty now', [tree[0]]), heading('Note')] });
+    app.store.setExtra('navigate', { outline: [...tree, heading('Still used', [tree[0]]), heading('Empty now', [heading('Below', [{ ...tree[0], children: [] }])]), heading('Note')] });
     const file = await only([2, 3]); // pages 3 and 4 of the book
     expect((await view(file)).bookmarks).toEqual([
       ['1: SECTION_3_', 1],
@@ -473,7 +580,7 @@ describe('what belongs to the pages that stay keeps working', () => {
       ['2: SECTION_4_', 2],
       ['CHAPTER_3_', 1, [['3: SECTION_3_', 1], ['3: SECTION_4_', 2]]],
       ['CHAPTER_4_', 2, [['4: SECTION_3_', 1], ['4: SECTION_4_', 2]]],
-      ['Empty now', null, [['1: SECTION_3_', 1], ['1: SECTION_4_', 2]]],
+      ['Still used', null, [['1: SECTION_3_', 1], ['1: SECTION_4_', 2]]],
       ['Note', null],
     ]);
     expect([...wordsOf(file, 1), ...wordsOf(file, 2)]).toEqual([]);
@@ -502,34 +609,37 @@ describe('the tags of an accessible PDF', () => {
   });
 
   it('that hold a text over two pages keep only their place', async () => {
-    let split!: PDFRef;
-    await open(await book({ change: ({ get, cat, pages, add }) => {
+    await open(await book({ change: ({ get, cat, pages, add, ctx }) => {
       const root = get(cat.get(N('StructTreeRoot'))!);
       const body = get(root.get(N('K'))!);
       const mcr = (page: number, MCID: number) => ({ Type: 'MCR', Pg: pages[page - 1], MCID });
       const file = add({ Type: 'Filespec', F: T('TABLE_1_') });
-      split = add({ Type: 'StructElem', S: 'P', P: root.get(N('K')), Pg: pages[0], K: [0, mcr(3, 0), add({ Type: 'StructElem', S: 'Span', K: [], ActualText: T('MAYBE_1_') })], ActualText: T('BOTH_1_ and BOTH_3_'), Lang: T('en'), AF: [file], A: [{ O: 'Layout', TextAlign: 'Center' }, { O: 'Table', Summary: T('ABOUT_1_'), ColSpan: 2 }, { O: 'UserProperties', P: [{ N: T('Name'), V: T('USER_1_') }] }] });
+      const split = add({ Type: 'StructElem', S: 'P', P: root.get(N('K')), Pg: pages[0], K: [0, mcr(3, 0), add({ Type: 'StructElem', S: 'Span', K: add({ Type: 'StructElem', S: 'Span', E: T('PERHAPS_1_') }), ActualText: T('MAYBE_1_') })], ActualText: T('BOTH_1_ and BOTH_3_'), Lang: T('en'), AF: [file], A: [ctx.register(ctx.stream('XML_1_', { O: 'XML-1.00' })), { O: 'Layout', TextAlign: 'Center' }, { O: 'Table', Summary: T('ABOUT_1_'), ColSpan: 2 }, { O: 'UserProperties', P: [{ N: T('Name'), V: T('USER_1_') }] }] });
       (body.lookup(N('K')) as PDFArray).push(split);
       (get(cat.get(N('Names'))!).lookup(N('EmbeddedFiles'), PDFDict).lookup(N('Names')) as PDFArray).push(T('table'));
       (get(cat.get(N('Names'))!).lookup(N('EmbeddedFiles'), PDFDict).lookup(N('Names')) as PDFArray).push(file);
     } }));
     const file = await only([3]);
     expect(wordsOf(file, 1)).toEqual([]);
-    const tag = (await PDFDocument.load(file)).context.lookup(split) as PDFDict;
+    const root = (await PDFDocument.load(file)).catalog.lookup(N('StructTreeRoot'), PDFDict);
+    const kids = root.lookup(N('K'), PDFDict).lookup(N('K'), PDFArray);
+    const tag = kids.lookup(kids.size() - 1, PDFDict);
     expect(tag.keys().map(String).sort()).toEqual(['/A', '/K', '/Lang', '/P', '/S', '/Type']);
-    expect(String(tag.get(N('A')))).toBe('[ <<\n/O /Layout\n/TextAlign /Center\n>> <<\n/O /Table\n/ColSpan 2\n>> <<\n/O /UserProperties\n>> ]');
+    expect(String(tag.get(N('A')))).toBe('[ <<\n>> <<\n/O /Layout\n/TextAlign /Center\n>> <<\n/O /Table\n/ColSpan 2\n>> <<\n/O /UserProperties\n>> ]');
   });
 
   it('around a link that goes keep the text of the link, but not what was said about it', async () => {
     await open(await book({ change: ({ get, cat, pages, add, annot }) => {
       const root = get(cat.get(N('StructTreeRoot'))!);
+      const note = add({ Type: 'StructElem', S: 'Annot', P: root.get(N('K')), K: { Type: 'OBJR', Obj: annot(3, { Subtype: 'Text' }) }, Alt: T('A remark') });
+      (get(root.get(N('K'))!).lookup(N('K')) as PDFArray).push(note);
       const link = annot(3, { Subtype: 'Link', Dest: [pages[0], 'Fit'] });
       const span = add({ Type: 'StructElem', S: 'Link', Pg: pages[2], K: [0, { Type: 'OBJR', Obj: link }], Alt: T('go to TEXT_1_') });
       const figure = add({ Type: 'StructElem', S: 'Figure', P: root.get(N('K')), K: span, Alt: T('A map') });
       get(span).set(N('P'), figure);
       (get(root.get(N('K'))!).lookup(N('K')) as PDFArray).push(figure);
     } }));
-    expect((await tagsOf(await only([3]))).at(-1)).toEqual(['Figure A map', ['Link', 'content']]);
+    expect((await tagsOf(await only([3]))).slice(-2)).toEqual([['Annot A remark', 'content'], ['Figure A map', ['Link', 'content']]]);
   });
 
   it('go altogether when none is about a page that stays, or when they can not be read', async () => {
@@ -549,7 +659,9 @@ describe('form fields', () => {
     const file = await only([2, 4]);
     const { pages } = await view(file);
     expect(pages.map((p) => p.fields.choice)).toEqual([null, null]); // page 3 had the chosen one
-    const choice = (await PDFDocument.load(file)).getForm().getRadioGroup('choice');
+    const form = (await PDFDocument.load(file)).getForm();
+    expect(form.acroForm.dict.lookup(N('DR'), PDFDict).lookup(N('Font'), PDFDict).has(N('F0'))).toBe(true);
+    const choice = form.getRadioGroup('choice');
     expect(choice.getOptions()).toEqual(['OPTION_2_', 'OPTION_4_']);
     expect(choice.acroField.dict.has(N('V'))).toBe(false);
   });
@@ -560,6 +672,8 @@ describe('form fields', () => {
       get(tick).set(N('Kids'), get(tick).context.obj([annot(1, { Subtype: 'Widget', Parent: tick }), annot(3, { Subtype: 'Widget', Parent: tick, AS: 'Yes' })]));
       (get(cat.get(N('AcroForm'))!).lookup(N('Fields')) as PDFArray).push(tick);
     } }));
+    // The forms feature would draw the boxes first, and then they do say it.
+    app.registry.exportHooks = app.registry.exportHooks.filter((hook) => hook.id !== 'forms');
     const field = (await PDFDocument.load(await only([3]))).getForm().getField('tick');
     expect(String(field.acroField.dict.get(N('V')))).toBe('/Yes');
   });
@@ -571,6 +685,17 @@ describe('form fields', () => {
     } }));
     expect((await PDFDocument.load(await only([2, 3]))).getForm().getFields().map((f) => f.getName())).toEqual(['FIELD_2_']);
     expect((await PDFDocument.load(await only([3, 4]))).catalog.has(N('AcroForm'))).toBe(false);
+  });
+
+  it('are taken out of the order of calculation as well', async () => {
+    await open(await book({ change: ({ get, add, annot, cat, ctx }) => {
+      const sum = add({ FT: 'Tx', T: T('sum'), V: T('SUM_1_') });
+      get(sum).set(N('Kids'), ctx.obj([annot(1, { Subtype: 'Widget', Parent: sum, AP: { N: ctx.register(ctx.stream('', { BBox: [0, 0, 9, 9] })) } })]));
+      for (const key of ['Fields', 'CO']) (get(cat.get(N('AcroForm'))!).lookup(N(key)) as PDFArray).push(sum);
+    } }));
+    const file = await only([3]);
+    expect(wordsOf(file, 1)).toEqual([]);
+    expect((await PDFDocument.load(file)).catalog.lookup(N('AcroForm'), PDFDict).lookup(N('CO'), PDFArray).size()).toBe(1);
   });
 
   it('take a signature with them, wherever else the document mentions it', async () => {
@@ -641,14 +766,49 @@ describe('what a page draws with stays', () => {
     expect(wordsOf(file, 4)).toEqual(['IMAGE']);
   });
 
+  it('when only an outer list has it, where some viewers look too', async () => {
+    const { file } = await shows('/Partly Do /Im4 Do', ({ cat, get, ctx }, { XObject }, form) => {
+      XObject.set(N('Partly'), form('/Im1 Do /Im2 Do', { Resources: { XObject: { Im2: XObject.get(N('Im3')) } } }));
+      const top = get(cat.get(N('Pages'))!);
+      top.set(N('Resources'), ctx.obj({ XObject: { Im4: XObject.get(N('Im4')), Spare: form('BT (SPARE_9_) Tj ET') } }));
+      XObject.delete(N('Im4'));
+    });
+    expect([1, 2, 4, 9].map((i) => wordsOf(file, i))).toEqual([['IMAGE'], [], ['IMAGE'], []]);
+  });
+
   it('all of it, when what it draws can not be read', async () => {
-    const unreadable = (Filter: string, extra: Dict = {}) => async () => shows('', ({ ctx, get, pages }) => get(pages[2]).set(N('Contents'), ctx.register(ctx.stream('q Q', { Filter, ...extra }))));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    for (const make of [unreadable('FlateDecode'), unreadable('Unheard'), unreadable('FlateDecode', { DecodeParms: { Predictor: 12, Columns: 4 } })]) {
-      const { file } = await make();
+    const contents: ((ctx: Tools['ctx']) => PDFStream)[] = [
+      (ctx) => ctx.stream('q Q', { Filter: 'FlateDecode' }), // not packed at all
+      (ctx) => ctx.stream('q Q', { Filter: 'Unheard' }),
+      (ctx) => ctx.flateStream('q Q', { DecodeParms: { Predictor: 12, Columns: 4 } }), // pdf-lib ignores the predictor
+    ];
+    const places: ((t: Tools, content: PDFStream) => unknown)[] = [
+      ({ ctx, get, pages }, content) => get(pages[2]).set(N('Contents'), ctx.register(content)),
+      ({ ctx, annot }, content) => {
+        content.dict.set(N('BBox'), ctx.obj([0, 0, 9, 9]));
+        annot(3, { Subtype: 'Stamp', AP: { N: ctx.register(content) } });
+      },
+    ];
+    for (const [content, place] of contents.flatMap((c) => places.map((p) => [c, p] as const))) {
+      const { file } = await shows('', (t) => place(t, content(t.ctx)));
       expect(wordsOf(file, 1)).toEqual(['FORM', 'IMAGE', 'LAYER', 'SPAN']);
       app.closeDocument();
     }
+  });
+
+  it('and not more, when a drawing that can not be read has a list of its own', async () => {
+    const { file } = await shows('', ({ ctx, annot }) => {
+      const N0 = ctx.register(ctx.stream('?', { Filter: 'Unheard', BBox: [0, 0, 9, 9], Resources: { XObject: { Own: ctx.register(ctx.stream('OWN_3_')) } } }));
+      annot(3, { Subtype: 'Stamp', AP: { N: N0 } });
+    });
+    expect([1, 2, 4].flatMap((i) => wordsOf(file, i))).toEqual([]);
+    expect(wordsOf(file, 3)).toContain('OWN');
+  });
+
+  it('all of it, when something unknown uses the list too', async () => {
+    const { file } = await shows('', ({ cat, get, pages, ctx }) => cat.set(N('Strange'), ctx.obj({ Uses: get(pages[2]).get(N('Resources')) })));
+    expect(wordsOf(file, 1)).toEqual(['FORM', 'IMAGE', 'LAYER', 'SPAN']);
   });
 
   it('and layers that others are sorted under, even if nothing is on them', async () => {
@@ -710,6 +870,18 @@ describe('objects that pdf-lib can not read', () => {
     expect((await tagsOf(file)).map((t: any) => t[0])).toEqual(['D', 'Sect PART_2_', 'Sect PART_3_', 'Table']);
   });
 
+  it('stay in the list of attached files if nothing else has to go from it', async () => {
+    const source = spoil(await book({ change: ({ get, pages, cat, ctx, add }) => {
+      const [name, file] = get(cat.get(N('Names'))!).lookup(N('EmbeddedFiles'), PDFDict).lookup(N('Names'), PDFArray).asArray();
+      const part = add({ Limits: [name, name], Names: [name, file] });
+      pad(get(part));
+      get(cat.get(N('Names'))!).set(N('EmbeddedFiles'), ctx.obj({ Kids: [part] }));
+      for (const page of pages) get(page).delete(N('AF'));
+    } }));
+    await open(source);
+    expect(wordsOf(await only([3]), 0)).toEqual(['FILE', 'FILENAME']);
+  });
+
   it('do not lead to missing pages', async () => {
     await open(spoil(await book({ change: ({ get, pages, cat, add }) => {
       const strange = add({ Page: pages[0], Comment: get(pages[0]).lookup(N('Annots'), PDFArray).get(0) });
@@ -733,6 +905,12 @@ describe('other files', () => {
       const { bytes } = (await app.exportPdf(opts))!;
       for (const i of [1, 2, 3, 4, 9]) expect(wordsOf(bytes, i)).toEqual(wordsOf(source, i));
     }
+  });
+
+  it('have their objects numbered without gaps when something was taken out', async () => {
+    await open(await book({ change: ({ add }) => void Array.from({ length: 2000 }, (_, i) => add({ Nothing: i })) }));
+    const objects = (await PDFDocument.load(await only([3]))).context.enumerateIndirectObjects();
+    expect(objects.at(-1)![0].objectNumber).toBe(objects.length);
   });
 
   it('that InkPad 0.4.0 extracted are cleaned by Remove Hidden Information', async () => {

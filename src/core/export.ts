@@ -28,7 +28,7 @@ import {
   type RGB,
 } from 'pdf-lib';
 import type { App } from './app';
-import { collectGarbage } from './garbage';
+import { collectGarbage, renumber } from './garbage';
 import { orphanPages, removeLeftovers } from './leftovers';
 import { countOperators, loadPdf, pdfjs, renderPageCanvas } from './pdf';
 import type { Page, Source } from './types';
@@ -419,12 +419,17 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
   out.setModificationDate(new Date());
   for (const hk of hooks) await hk.finalizeDoc?.(out, opts, app);
 
-  // 6. Leave nothing behind of pages that aren't in the file. No hook may run after this.
-  if (leftOut || (opts.cleanUp && orphanPages(out).length)) {
-    await removeLeftovers(out, originals.map((p) => p.ref), entries.map((e) => (primaryDoc && e.page.src === primaryId ? e.page.index : undefined)));
-  } else if (opts.cleanUp) collectGarbage(out);
+  // 6. Leave nothing behind of pages that aren't in the file. After this, the document can only be saved.
+  const cleanUp = leftOut || !!opts.cleanUp;
+  if (cleanUp) {
+    await out.flush(); // until then, new fonts and images are not among the objects
+    if (leftOut || orphanPages(out).length) {
+      removeLeftovers(out, originals.map((p) => p.ref), entries.map((e) => (primaryDoc && e.page.src === primaryId ? e.page.index : undefined)));
+    } else collectGarbage(out);
+    renumber(out);
+  }
   progress(1, 'Writing file');
-  return out.save({ useObjectStreams: true });
+  return out.save({ useObjectStreams: true, updateFieldAppearances: !cleanUp });
 }
 
 async function makeCtx(

@@ -199,7 +199,7 @@ describe('sanitize and clean-up', () => {
     saved.removePage(0);
     saved.insertPage(0, [200, 200]);
     expect(orphanPages(saved)).toEqual([before[0]]);
-    await removeLeftovers(saved, before, [0, 1]);
+    removeLeftovers(saved, before, [0, 1]);
     expect(orphanPages(saved)).toEqual([]);
     const again = await PDFDocument.load(await saved.save({ useObjectStreams: false }));
     expect(again.getPageCount()).toBe(2);

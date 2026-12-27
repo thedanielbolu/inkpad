@@ -285,7 +285,7 @@ describe('form fields on redacted pages', () => {
     const before = doc.getPages().map((p) => p.ref);
     doc.removePage(0);
     doc.insertPage(0, [200, 200]);
-    await removeLeftovers(doc, before, [0, 1]);
+    removeLeftovers(doc, before, [0, 1]);
     const bytes = await doc.save({ useObjectStreams: false });
     const text = latin1(bytes);
     expect(text).not.toContain('123-45-6789');

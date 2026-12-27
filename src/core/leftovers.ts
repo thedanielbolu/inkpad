@@ -9,24 +9,28 @@
  * So `removeLeftovers` first takes the missing pages out of all that, in a way that keeps the rest working. Then it
  * deletes what nothing needs any more (garbage.ts).
  */
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNull, PDFNumber, PDFRef, PDFStream, type PDFContext, type PDFObject, type PDFPage } from 'pdf-lib';
-import { N, collectGarbage, contentOf, is, isText, latin1, reader, refsIn, type Value } from './garbage';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFPageLeaf, PDFRef, PDFStream, type PDFContext, type PDFObject } from 'pdf-lib';
+import { N, collectGarbage, contentOf, is, isText, latin1, reader, refsIn, type Reader, type Value } from './garbage';
 
-const isPage = (o: Value) => o instanceof PDFDict && is(o, 'Type', 'Page');
+/** The pages in the page tree. (After removePage(), getPages() can still have the removed ones.) */
+function pagesOf(pdf: PDFDocument) {
+  const pages: { node: PDFPageLeaf; ref: PDFRef }[] = [];
+  pdf.catalog.Pages().traverse((node, ref) => void (node instanceof PDFPageLeaf && pages.push({ node, ref })));
+  return pages;
+}
 
 /** Pages in the file that no viewer shows, because they are not in the page tree. */
 export function orphanPages(pdf: PDFDocument): PDFRef[] {
-  const live = new Set(pdf.getPages().map((p) => p.ref));
-  return pdf.context.enumerateIndirectObjects().flatMap(([ref, o]) => (isPage(o) && !live.has(ref) ? [ref] : []));
+  const live = new Set(pagesOf(pdf).map((p) => p.ref));
+  return pdf.context.enumerateIndirectObjects().flatMap(([ref, o]) => (o instanceof PDFDict && is(o, 'Type', 'Page') && !live.has(ref) ? [ref] : []));
 }
 
 /**
- * Take everything out of `pdf` that belongs to pages it no longer has. Run it when nothing else will change the document.
- * `before` holds the pages it had when it was opened. `now` says for each page it has now which of those it was, and is
- * undefined for a page that came from somewhere else.
+ * Take everything out of `pdf` that belongs to pages it no longer has. Flush the document first, and don't change it
+ * afterwards. `before` holds the pages it had when it was opened. `now` says for each page it has now which of those it
+ * was, and is undefined for a page that came from somewhere else.
  */
-export async function removeLeftovers(pdf: PDFDocument, before: PDFRef[], now: (number | undefined)[]) {
-  await pdf.flush(); // until then, new fonts and images are not among the objects
+export function removeLeftovers(pdf: PDFDocument, before: PDFRef[], now: (number | undefined)[]) {
   new Leftovers(pdf, before, now).remove();
 }
 
@@ -37,15 +41,15 @@ class Leftovers {
   private ctx: PDFContext;
   private cat: PDFDict;
   private names: PDFDict | undefined;
-  private pages: PDFPage[];
-  private look: ReturnType<typeof reader>['look'];
-  private dict: ReturnType<typeof reader>['dict'];
-  private list: ReturnType<typeof reader>['list'];
+  private pages: ReturnType<typeof pagesOf>;
+  private look: Reader['look'];
+  private dict: Reader['dict'];
+  private list: Reader['list'];
 
   private live: Set<PDFObject>;
   /** Pages that were replaced, by an image of them for example. What led to one leads to its replacement. */
   private moved = new Map<PDFObject, PDFRef>();
-  /** Comments, links, fields and article parts on the pages that stay. */
+  /** Comments, links and fields on the pages that stay. */
   private shown = new Set<PDFObject>();
   /** Everything that goes: the missing pages, what was on them, and what says something about them. */
   private gone = new Set<PDFObject>();
@@ -65,7 +69,7 @@ class Leftovers {
     ({ look: this.look, dict: this.dict, list: this.list } = reader(this.ctx));
     this.cat = pdf.catalog;
     this.names = this.dict(this.cat.get(N('Names')));
-    this.pages = pdf.getPages();
+    this.pages = pagesOf(pdf);
     this.live = new Set(this.pages.map((p) => p.ref));
   }
 
@@ -89,15 +93,13 @@ class Leftovers {
       const old = was === undefined ? undefined : this.before[was];
       if (old && !live.has(old) && !moved.has(old)) moved.set(old, pages[i].ref);
     });
-    const on = (page: PDFDict) => ['Annots', 'B'].flatMap((key) => this.list(page.get(N(key))));
-    for (const p of pages) for (const v of on(p.node)) shown.add(v);
+    for (const p of pages) for (const v of this.list(p.node.get(N('Annots')))) shown.add(v);
     const missing = new Set<PDFObject>([...this.before.filter((ref) => !live.has(ref)), ...orphanPages(this.pdf)]);
     for (const ref of missing) {
       gone.add(ref);
-      const page = this.dict(ref);
-      if (page) for (const v of on(page)) if (!shown.has(v)) gone.add(v);
+      for (const v of this.list(this.dict(ref)?.get(N('Annots')))) if (!shown.has(v)) gone.add(v);
     }
-    // Some are on no page's list and only say themselves where they are.
+    // Other things say themselves which page they are on, such as the parts of an article.
     for (const [ref, o] of this.ctx.enumerateIndirectObjects()) {
       const page = o instanceof PDFDict ? o.get(N('P')) : undefined;
       if (page && missing.has(page) && !shown.has(ref)) gone.add(ref);
@@ -108,7 +110,7 @@ class Leftovers {
 
   /**
    * True if a destination is on a missing page. `own`: it was in this document from the start. An inserted page comes
-   * without the names of its document, so what it leads to by name is always missing.
+   * without the rest of its document, so the names and page numbers it leads to mean nothing here.
    */
   private leadsAway(v: Value, own = true): boolean {
     const o = this.look(v);
@@ -116,11 +118,11 @@ class Leftovers {
     const at = o instanceof PDFDict ? this.look(o.get(N('D'))) : o;
     if (!(at instanceof PDFArray) || !at.size()) return false;
     const first = at.get(0);
-    // Some files give the number of the page instead of the page.
-    const page = first instanceof PDFNumber && own ? this.before[first.asNumber()] : first;
-    const tagged = this.dict(page)?.get(N('Pg'));
-    if (tagged) return this.gone.has(tagged);
+    if (first instanceof PDFNumber && !own) return true;
+    const page = first instanceof PDFNumber ? this.before[first.asNumber()] : first;
     if (!page) return false;
+    const tagged = this.dict(page)?.get(N('Pg')); // it leads to a tag, and so to the page of that
+    if (tagged) return this.gone.has(tagged);
     const to = this.moved.get(page) ?? page;
     if (this.gone.has(to)) return true;
     if (to !== first && this.live.has(to)) at.set(0, to);
@@ -141,7 +143,7 @@ class Leftovers {
     return v;
   }
 
-  /** Clean the actions of a page, an annotation or the document that run on some event. */
+  /** Clean the actions of a page or an annotation that run on some event. */
   private events(d: PDFDict, own = true) {
     const all = this.dict(d.get(N('AA')));
     for (const [key, v] of all?.entries() ?? []) if (!this.action(v, own)) all!.delete(key);
@@ -164,19 +166,18 @@ class Leftovers {
       seen.add(node);
       const pairs = this.list(node.get(N(kind)));
       for (let i = 0; i + 1 < pairs.length; i += 2) out.push([pairs[i], pairs[i + 1]]);
-      todo.push(...this.list(node.get(N('Kids'))).reverse());
+      for (const kid of this.list(node.get(N('Kids'))).reverse()) todo.push(kid);
     }
     return out;
   }
 
-  /** Keep what `keep` returns of each entry of a name tree or a number tree. */
-  private prune(holder: PDFDict | undefined, key: string, kind: 'Names' | 'Nums', keep: (v: PDFObject) => Value) {
+  /** Take entries out of a name tree or a number tree. */
+  private prune(holder: PDFDict | undefined, key: string, kind: 'Names' | 'Nums', goes: (v: PDFObject) => boolean) {
     const tree = holder?.get(N(key));
     if (!holder || !tree) return;
-    const left = this.entries(tree, kind).flatMap(([k, v]) => {
-      const stays = keep(v);
-      return stays ? [k, stays] : [];
-    });
+    const all = this.entries(tree, kind);
+    const left = all.filter(([, v]) => !goes(v)).flat();
+    if (left.length === 2 * all.length) return;
     if (left.length) holder.set(N(key), this.ctx.register(this.ctx.obj({ [kind]: left })));
     else holder.delete(N(key));
   }
@@ -188,12 +189,11 @@ class Leftovers {
       const name = isText(k) || k instanceof PDFName ? latin1(k.asBytes()) : undefined;
       if (name !== undefined && !places.has(name)) places.set(name, this.leadsAway(v));
     }
-    this.prune(names, 'Dests', 'Names', (v) => (this.leadsAway(v) ? undefined : v));
-    this.prune(names, 'Pages', 'Names', (v) => (this.gone.has(v) ? undefined : v));
+    this.prune(names, 'Dests', 'Names', (v) => this.leadsAway(v));
+    this.prune(names, 'Pages', 'Names', (v) => this.gone.has(v));
     for (const [k, v] of old?.entries() ?? []) if (this.leadsAway(v)) old!.delete(k);
     const open = this.look(cat.get(N('OpenAction')));
     if (open instanceof PDFDict ? !this.action(open) : this.leadsAway(open)) cat.delete(N('OpenAction'));
-    this.events(cat);
   }
 
   private links() {
@@ -235,7 +235,8 @@ class Leftovers {
     }
     // The fields of inserted pages are in no form. Boxes of theirs on pages that weren't inserted came along, though.
     for (const v of shown) {
-      if (!is(this.dict(v) ?? cat, 'Subtype', 'Widget')) continue;
+      const box = this.dict(v);
+      if (!box || !is(box, 'Subtype', 'Widget')) continue;
       let top = v;
       const seen = new Set<PDFObject>();
       for (let up = this.dict(top)?.get(N('Parent')); up && !seen.has(up); up = this.dict(top)?.get(N('Parent'))) {
@@ -274,8 +275,7 @@ class Leftovers {
     const d = this.dict(v);
     const kids = this.list(d?.get(N('Kids')));
     if (!d || !kids.length) {
-      const page = d?.get(N('P'));
-      if (!shown.has(v) && (loose || (page && gone.has(page)))) gone.add(v);
+      if (loose && !shown.has(v)) gone.add(v);
       return !gone.has(v);
     }
     const kind = d.get(N('FT')) ?? type;
@@ -303,9 +303,9 @@ class Leftovers {
    * place, but not its words (/Alt, /ActualText, /T and so on), because they are about all of it.
    */
   private tags() {
-    const { cat, ctx, gone } = this;
+    const { cat, gone } = this;
+    if (!cat.has(N('StructTreeRoot'))) return;
     const root = this.dict(cat.get(N('StructTreeRoot')));
-    if (!root) return void cat.delete(N('StructTreeRoot'));
     const tags = new Map<PDFDict, PDFObject>();
     const kidsOf = (tag: PDFDict) => (this.look(tag.get(N('K'))) instanceof PDFArray ? this.list(tag.get(N('K'))) : [tag.get(N('K'))].filter((k) => k !== undefined));
     const onPage = (page: Value): Left => (page && this.live.has(page) ? 'all' : page && gone.has(page) ? 'none' : 'unknown');
@@ -327,35 +327,29 @@ class Leftovers {
       if (has('none', 'some')) result = has('all', 'some') ? 'some' : 'none';
       else if (has('all')) result = 'all';
       else result = has('cut') && !has('unknown') ? 'cut' : onPage(own);
-      if (left.length < kids.length) o.set(N('K'), ctx.obj(left));
-      if (own && gone.has(own)) o.delete(N('Pg'));
-      if (result === 'some') for (const k of left) if (found[kids.indexOf(k)] === 'unknown') this.silence(k, kidsOf);
+      if (left.length < kids.length) o.set(N('K'), this.ctx.obj(left));
+      if (result === 'some') kids.forEach((k, i) => found[i] === 'unknown' && this.silence(k, kidsOf));
       const lostLink = kids.some((k, i) => found[i] === 'cut' && this.dict(k)?.has(N('Obj')));
-      if (o === root) result === 'some' && o.delete(N('AF'));
-      else if (result === 'some' || lostLink) this.silence(o);
+      if (o !== root && (result === 'some' || lostLink)) this.silence(o);
       return result;
     };
-    const left = visit(root, undefined);
-    if (left !== 'all' && left !== 'some') {
+    const left = root && visit(root, undefined);
+    const todo: PDFObject[] = root && (left === 'all' || left === 'some') ? [root] : [];
+    if (!todo.length) {
       cat.delete(N('StructTreeRoot'));
       cat.delete(N('MarkInfo'));
     }
     const kept = new Set<PDFDict>();
-    const todo: PDFObject[] = left === 'all' || left === 'some' ? [root] : [];
     while (todo.length) {
       const tag = this.dict(todo.pop());
       if (!tag || kept.has(tag) || !tags.has(tag)) continue;
       kept.add(tag);
-      todo.push(...kidsOf(tag));
+      for (const k of kidsOf(tag)) todo.push(k);
     }
     for (const [tag, v] of tags) kept.has(tag) ? this.attached(tag, this.files.kept) : gone.add(v);
-    const stays = (v: PDFObject) => kept.has(this.dict(v)!);
-    this.prune(root, 'IDTree', 'Names', (v) => (stays(v) ? v : undefined));
-    this.prune(root, 'ParentTree', 'Nums', (v) => {
-      if (!(this.look(v) instanceof PDFArray)) return stays(v) ? v : undefined;
-      const all = this.list(v);
-      return all.some(stays) ? (all.every(stays) ? v : ctx.register(ctx.obj(all.map((x) => (stays(x) ? x : PDFNull))))) : undefined;
-    });
+    const goes = (v: PDFObject) => !kept.has(this.dict(v)!);
+    this.prune(root, 'IDTree', 'Names', goes);
+    this.prune(root, 'ParentTree', 'Nums', (v) => goes(v) && this.list(v).every(goes));
   }
 
   /** Take the words out of a tag, and out of all tags in it if `kidsOf` is given. */
@@ -385,7 +379,7 @@ class Leftovers {
   /** A bookmark that led to a missing page goes, and the ones below it move up. So does a heading with nothing left. */
   private bookmarks() {
     interface Item { ref: PDFRef; d: PDFDict; open: boolean; below: Item[] }
-    const { cat, gone } = this;
+    const { cat } = this;
     const root = this.dict(cat.get(N('Outlines')));
     if (!root) return void cat.delete(N('Outlines'));
     let changed = false;
@@ -401,8 +395,7 @@ class Leftovers {
         const lost = !d || (d.has(N('Dest')) ? this.leadsAway(target) : target ? !this.action(target) : d.has(N('First')) && !below.length);
         if (lost) {
           changed = true;
-          gone.add(ref);
-          out.push(...below);
+          for (const it of below) out.push(it);
         } else {
           const count = d!.lookup(N('Count'));
           out.push({ ref, d: d!, open: count instanceof PDFNumber && count.asNumber() > 0, below });
@@ -471,15 +464,14 @@ class Leftovers {
   private articles() {
     const { cat, gone } = this;
     const all = this.list(cat.get(N('Threads')));
-    const parts = this.pages.flatMap((p) => this.list(p.node.get(N('B'))));
-    for (const thread of new Set([...all, ...parts.map((b) => this.dict(b)?.get(N('T')))])) {
+    for (const thread of all) {
       const beads = new Set<PDFObject>();
       let bead = this.dict(thread)?.get(N('F'));
       while (bead && !beads.has(bead)) {
         beads.add(bead);
         bead = this.dict(bead)?.get(N('N'));
       }
-      if (thread && [...beads].some((b) => gone.has(b))) for (const v of [thread, ...beads]) gone.add(v);
+      if ([...beads].some((b) => gone.has(b))) for (const v of [thread, ...beads]) gone.add(v);
     }
     this.setList(cat, 'Threads', all, all.filter((t) => !gone.has(t)));
     for (const { node } of this.pages) {
@@ -497,7 +489,7 @@ class Leftovers {
     const { files, gone, names } = this;
     for (const v of gone) this.attached(this.dict(v), files.gone);
     for (const d of [this.cat, ...this.pages.map((p) => p.node), ...[...this.shown].filter((v) => !gone.has(v)).map(this.dict)]) this.attached(d, files.kept);
-    this.prune(names, 'EmbeddedFiles', 'Names', (v) => (files.gone.has(v) && !files.kept.has(v) ? undefined : v));
+    this.prune(names, 'EmbeddedFiles', 'Names', (v) => files.gone.has(v) && !files.kept.has(v));
   }
 
   /**

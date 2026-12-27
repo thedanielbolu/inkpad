@@ -15,7 +15,6 @@ import {
   PDFInvalidObject,
   PDFName,
   PDFNull,
-  PDFPageLeaf,
   PDFRawStream,
   PDFRef,
   PDFStream,
@@ -39,6 +38,7 @@ export const N = (s: string) => {
 export const is = (d: PDFDict, key: string, name: string) => d.lookup(N(key)) === N(name);
 export const isText = (o: Value): o is PDFString | PDFHexString => o instanceof PDFString || o instanceof PDFHexString;
 
+/** Look things up in a document. What isn't there or isn't of the right kind is undefined or empty. */
 export function reader(ctx: PDFContext) {
   const look = (v: Value) => (v instanceof PDFRef ? ctx.lookup(v) : v);
   const dict = (v: Value) => {
@@ -51,6 +51,7 @@ export function reader(ctx: PDFContext) {
   };
   return { look, dict, list };
 }
+export type Reader = ReturnType<typeof reader>;
 
 export const latin1 = (bytes: Uint8Array) => {
   let s = '';
@@ -114,7 +115,7 @@ const PICKED = ['ExtGState', 'Font', 'Pattern', 'Properties', 'Shading', 'XObjec
  *
  * With `gone`, those objects are deleted no matter what refers to them. What the pages could draw with but don't is
  * deleted as well, because it can be from a missing page: many apps write one list of fonts and images for all pages.
- * The same goes for layers with nothing on them.
+ * The same goes for layers with nothing on them. `renumber` then clears the references that lead nowhere.
  */
 export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number {
   const { context: ctx, catalog: cat } = pdf;
@@ -135,14 +136,14 @@ export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number 
   const looked = new Map<PDFDict, { lists: Entries[]; names: Set<string> }>();
   /** References to resources and their lists. */
   const listed = new Set<PDFObject>();
-  /** What draws with the resources of whatever shows it, and is known to be shown there. */
-  const placed = new Set<PDFObject>();
-  /** Names from content that has no resources and is shown somewhere else, such as in a field. Null if it can't be read. */
+  /**
+   * Names that forms, patterns, glyphs and fields mention without having them among their own resources. Viewers look for
+   * them in those of whatever shows them. Null if one can't be read.
+   */
   let loose: Set<string> | null = new Set();
 
   const isDrawing = (o: Value) => o instanceof PDFStream && (o.dict.has(N('Resources')) || o.dict.has(N('BBox')) || is(o.dict, 'Subtype', 'Form'));
   const isGlyphs = (o: Value): o is PDFDict => o instanceof PDFDict && is(o, 'Subtype', 'Type3');
-  const drawnBy = (o: Value) => namesIn(isGlyphs(o) ? (dict(o.get(N('CharProcs')))?.values() ?? []).map(look) : [o]);
 
   const read = (d: PDFDict): Entries => {
     let e = entries.get(d);
@@ -172,15 +173,9 @@ export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number 
       seen.names.add(name);
       for (const { d, byName, used } of seen.lists) {
         const key = byName.get(name);
-        const v = key && d.get(key);
-        if (!v) continue;
+        if (!key) continue;
         used.add(key);
-        const o = look(v);
-        if ((isDrawing(o) || isGlyphs(o)) && !(o instanceof PDFStream ? o.dict : (o as PDFDict)).has(N('Resources'))) {
-          placed.add(o!);
-          draws(res, drawnBy(o));
-        }
-        add(v);
+        add(d.get(key));
       }
     }
   };
@@ -189,17 +184,23 @@ export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number 
   const resourcesOf = (o: PDFObject, d: PDFDict): string | undefined => {
     const res = d.get(N('Resources'));
     if (isDrawing(o) || isGlyphs(o)) {
-      if (res) draws(res, drawnBy(o));
-      else if (!placed.has(o) && loose) {
-        const names = drawnBy(o);
-        loose = names && new Set([...loose, ...names]);
-      }
+      const names = namesIn(isGlyphs(o) ? (dict(o.get(N('CharProcs')))?.values() ?? []).map(look) : [o]);
+      if (res) draws(res, names);
+      const own = looked.get(dict(res)!)?.lists ?? [];
+      if (names) for (const name of names) own.some((l) => l.byName.has(name)) || loose?.add(name);
+      else if (!res) loose = null;
       return 'Resources';
     }
     if (is(d, 'Type', 'Page') || is(d, 'Type', 'Template')) {
       const at = d.get(N('Contents'));
       const content = look(at) instanceof PDFArray ? list(at) : at ? [at] : [];
-      draws(d instanceof PDFPageLeaf ? d.getInheritableAttribute(N('Resources')) : res, namesIn(content.map(look).filter(Boolean)));
+      const names = namesIn(content.map(look).filter(Boolean));
+      // Its own, and those of the page tree above it.
+      const seen = new Set<PDFDict>();
+      for (let node: PDFDict | undefined = d; node && !seen.has(node); node = dict(node.get(N('Parent')))) {
+        draws(node.get(N('Resources')), names);
+        seen.add(node);
+      }
       return 'Resources';
     }
     if (is(d, 'Type', 'Pages')) return 'Resources'; // for its pages, which were asked themselves
@@ -235,30 +236,59 @@ export function collectGarbage(pdf: PDFDocument, gone?: Set<PDFObject>): number 
     for (const { d, used } of entries.values()) if (!kept.has(d)) for (const key of d.keys()) if (!used.has(key)) d.delete(key);
   }
 
-  const removed = new Set<PDFObject>();
+  let removed = 0;
   for (const [ref] of ctx.enumerateIndirectObjects()) {
     if (kept.has(ref) || listed.has(ref)) continue;
     ctx.delete(ref);
-    removed.add(ref);
+    removed++;
   }
-  if (gone) {
-    /** Leave no reference to anything that was removed. */
-    const cut = (o: PDFObject) => {
-      if (o instanceof PDFStream) cut(o.dict);
-      else if (o instanceof PDFArray) o.asArray().forEach((v, i) => (removed.has(v) ? o.set(i, PDFNull) : cut(v)));
-      else if (o instanceof PDFDict) for (const [key, v] of o.entries()) removed.has(v) ? o.delete(key) : cut(v);
-    };
-    for (const [, o] of ctx.enumerateIndirectObjects()) {
-      const res = o instanceof PDFDict && is(o, 'Type', 'Pages') && dict(o.get(N('Resources')));
-      if (res && !looked.has(res)) (o as PDFDict).delete(N('Resources')); // no page asked for them
-      cut(o);
+  return removed;
+}
+
+/**
+ * Number the objects from 1 again, and clear references to objects that aren't there. qpdf, which sets the passwords here
+ * and is part of many other apps, takes a high number in a small file for a mistake. After this, all that can be done
+ * with the document is to save it.
+ */
+export function renumber(pdf: PDFDocument) {
+  const { context: ctx } = pdf;
+  const all = ctx.enumerateIndirectObjects();
+  // Objects that pdf-lib could not read are written as they are, so the numbers they mention have to stay.
+  const fixed = new Set(all.flatMap(([, o]) => refsIn(o).map((ref) => ref.objectNumber)));
+  const renamed = new Map<PDFObject, PDFRef>();
+  let n = 0;
+  for (const [ref] of all) {
+    if (fixed.has(ref.objectNumber)) continue;
+    do n++;
+    while (fixed.has(n));
+    renamed.set(ref, PDFRef.of(n));
+  }
+  const seen = new Set<PDFObject>();
+  const rename = (v: PDFObject): PDFObject => {
+    if (v instanceof PDFRef) return renamed.get(v) ?? (ctx.lookup(v) ? v : PDFNull);
+    if (!seen.has(v)) {
+      seen.add(v);
+      if (v instanceof PDFStream) rename(v.dict);
+      else if (v instanceof PDFArray) v.asArray().forEach((x, i) => v.set(i, rename(x)));
+      else if (v instanceof PDFDict) {
+        for (const [key, x] of v.entries()) {
+          const to = rename(x);
+          if (to === PDFNull) v.delete(key);
+          else v.set(key, to);
+        }
+      }
     }
-  }
-  return removed.size;
+    return v;
+  };
+  for (const [, o] of all) rename(o);
+  for (const [key, v] of Object.entries(ctx.trailerInfo)) if (v) ctx.trailerInfo[key as 'Root'] = rename(v);
+  for (const [ref] of all) ctx.delete(ref);
+  ctx.largestObjectNumber = 0;
+  for (const [ref, o] of all) ctx.assign(renamed.get(ref) ?? ref, o);
 }
 
 /** Take the layers that nothing is on out of the list of layers. One with others below it in the menu stays for them. */
-function keepLayers(layers: PDFDict, { look, dict, list }: ReturnType<typeof reader>, inUse: (v: PDFObject) => boolean) {
+function keepLayers(layers: PDFDict, { look, dict, list }: Reader, inUse: (v: PDFObject) => boolean) {
   const stay = new Set<PDFObject>();
   const isLayer = (v: PDFObject) => !!dict(v) && is(dict(v)!, 'Type', 'OCG');
   const thin = (v: Value) => {
