@@ -41,6 +41,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/removed-comments-on-screen` | Taking removed comments off the screen: `src/core/pdf.ts` (`withoutAnnotations`), `src/core/app.ts`, `src/ui/viewer.ts` (drawing pages), `thumbs.ts` in `navigate` and `organize`, `view.ts` in `organize`, `compare/sides.ts` and `compare/view.ts`, `comments/panel.ts`, `forms/layer.ts`, `pagetools/crop.ts` and `pagetools/form.ts`, `protect/index.ts` and `announceRemovals()` in `protect/sanitize.ts`, new tests. Not `src/core/export.ts` | 2026-12-27 |
 
 ## Next up
 
