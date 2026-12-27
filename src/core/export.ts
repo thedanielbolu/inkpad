@@ -28,6 +28,7 @@ import {
 import type { App } from './app';
 import { renumber } from './garbage';
 import { removeLeftovers } from './leftovers';
+import { detachPages } from './pagetree';
 import { countOperators, loadPdf, pdfjs, renderPageCanvas } from './pdf';
 import type { Page, Source } from './types';
 import { dataUrlToBytes, hexToRgb01 } from './util';
@@ -304,7 +305,10 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
         if (doc.isEncrypted) {
           loaded.set(src.id, null);
           warnings.push(`“${src.name}” is password-protected, so its pages were saved as images. Remove the protection (Protect › Remove password) to keep them editable.`);
-        } else loaded.set(src.id, doc);
+        } else {
+          detachPages(doc);
+          loaded.set(src.id, doc);
+        }
       } catch (err) {
         console.warn('[inkpad] pdf-lib could not load', src.name, err);
         loaded.set(src.id, null);
