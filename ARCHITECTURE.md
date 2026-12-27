@@ -14,6 +14,7 @@ src/
     export.ts          PDF writer (pdf-lib) + ExportCtx drawing helpers
     leftovers.ts       Takes everything out of a file that belongs to pages it no longer has
     garbage.ts         Deletes the PDF objects that nothing needs and numbers the others again
+    copypages.ts       Copies pages so that the links between them still work
     pdf.ts             pdf.js helpers (load, render, text items)
     platform.ts        Desktop vs web file access (dialogs, save, recent files)
     ui.ts              UI kit: h(), toast, dialog, confirmDialog, promptDialog, formDialog, contextMenu, progress, onTwoFingers
@@ -161,6 +162,10 @@ opened with. So keep what a save writes in the state, or emit `externalChange` w
 Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
 saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
 `beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead.
+
+Copy pages with `copyPages` from `src/core/copypages.ts`, not with the function of pdf-lib. That one copies the page a
+link leads to a second time, where no viewer finds it, and leaves the names of places behind. With `copyPages`, links
+lead to the pages that are in the file, and what is on a page that isn't in the file stays behind.
 
 pdf-lib writes every object it holds, so taking a page out of the document doesn't take it out of the file. When a page
 is missing, or was replaced by an image of it, `removeLeftovers` runs after the last `finalizeDoc` hook. It takes the
