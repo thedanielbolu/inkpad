@@ -13,20 +13,20 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-27 by Claude.
 
-- `main` is at v0.4.0. [PR #4](https://github.com/thedanielbolu/inkpad/pull/4) was merged on 2026-12-24
-  at the owner's request. Two fixes followed on 2026-12-27, which no release has yet:
+- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus three fixes
+  from 2026-12-27, all merged at the owner's request. Typecheck, all 469 tests and the build pass.
   - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
     from another app. The pages stay text and the comments are really gone.
   - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
     after Extract, Split, Delete and Replace, and when a page was redacted.
-- `fix/keep-signature-on-save` keeps the signature when a signed PDF is saved again without a change.
-  [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) is open and ready to merge when the owner decides. `main` is
-  merged into it. Typecheck, all 469 tests and the build pass.
-- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open too. The copy of this note
-  on `feature/ipad-touch` describes it. All four merged together passed typecheck and all 580 tests.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages.
-  Both Mac downloads are linked from the start screen and the README. The site and the downloads don't have
-  these fixes yet.
+  - [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) keeps the signature when a signed PDF is saved again without
+    a change.
+- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open. The copy of this note on
+  `feature/ipad-touch` describes it. It conflicts with `main`, only in this note. Both merged in a scratch copy pass
+  typecheck and all 584 tests.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
+  (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #6. The log entry about that is on `docs/site-update`.
+- Both Mac downloads are linked from the start screen and the README. They don't have the fixes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
@@ -41,11 +41,12 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. PR #5 and PR #6 wait for the owner's decision. The one merged second gets a conflict in this note: keep the log
-   entries of both. PR #5's copy still lists Remove Hidden Information under Known problems and Next up, and the lost
-   signature under Known problems. Take those out.
-2. Publish a release with PR #7 and PR #8 soon. The site and Mac 0.4.0 still leave data of missing pages in files. The
-   owner decides whether to tell users. See Known problems.
+1. PR #5 waits for the owner's decision. Resolve the conflict in this note first: keep the log entries of both branches.
+   PR #5's copy still lists Remove Hidden Information under Known problems and Next up, and the lost signature under Known
+   problems. Take those out.
+2. Publish a Mac release with PR #6, PR #7 and PR #8 soon. Mac 0.4.0 still leaves data of missing pages in files, and
+   breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems. The
+   website needs PR #6 too. Ask the owner before running `pages.yml` from `main`.
 3. Take removed comments off the screen as well. See Known problems.
 4. Fix the four smaller problems that turned up on the way: links inside an inserted PDF, what pages inherit, fields
    without a box, and Reduce File Size. See Known problems.
@@ -123,7 +124,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
 
-### 2026-12-27 · Claude · `fix/keep-signature-on-save` · Merged `main` with PR #7 and PR #8
+### 2026-12-27 · Claude · `fix/keep-signature-on-save` · Merged with PR #7 and PR #8, then into `main`
 
 - Merged `main` into the branch after PR #7 and PR #8 went in. Only this note conflicted. It still called both of them
   open, so I corrected that.
@@ -135,7 +136,8 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   from 2026-12-26 again, and signing after deleting a page. On a signed file: extract a page, remove hidden information,
   undo, delete the page with the signature, undo. Checked every file with OpenSSL and a search through all its content.
   Not repeated in a browser.
-- Left: the owner's decision about PR #6. No deployment, no version change.
+- After that, the owner asked to merge PR #6 into `main`. This note already describes `main` with it.
+- Left: the website and a Mac release. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/removed-pages-leave-file` · Missing pages leave the file
 
