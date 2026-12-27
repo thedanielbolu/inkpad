@@ -12,9 +12,9 @@ import { N, is, isText, latin1, reader, type Value } from './garbage';
 import { placesIn } from './leftovers';
 
 /**
- * Copy the pages at `indices` of `from` into `to`, and leave it to the caller to put them into the page tree. `own` are the
- * pages that stay in the file themselves, if both are the same document. `images` are the pages that replace some of `from`
- * with an image of them.
+ * Copy pages of `from`, given by their index, into `to`. The caller puts them into the page tree. If both are the same
+ * document, `own` has the pages that stay in it themselves. `images` has the pages of `to` that show an image instead of a
+ * page of `from`, by the index of that page.
  *
  * A page can be copied several times. The links on its second copy lead to the second copy of another page, if there is
  * one. Links to pages that aren't in the file are left out. So is what is on those pages. What still mentions them leads
@@ -60,7 +60,7 @@ export function copyPages(to: PDFDocument, from: PDFDocument, indices: number[],
     const page = first instanceof PDFNumber ? first.asNumber() : indexOf.get(dict(first)?.get(N('Pg')) ?? first);
     return page !== undefined && (stays(page) || images.has(page)) ? { page, how } : undefined;
   };
-  const jump = (action: PDFDict) => find(action.get(N('D')) ?? action.get(N('SD')));
+  const jump = (action: PDFDict) => find(action.get(N('D'))) ?? find(action.get(N('SD')));
 
   /** True for a jump to a page that isn't in the file, and for a link that does nothing else. */
   const leadsNowhere = (v: Value): boolean => {

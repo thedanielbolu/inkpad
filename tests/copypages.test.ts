@@ -39,6 +39,7 @@ const RARE_WAYS: typeof WAYS = [
   (to) => ({ Dest: [to - 1, 'Fit'] }),
   (to, { tag }) => ({ A: { S: 'GoTo', SD: [tag(to), 'Fit'] } }),
   (to, { tag }) => ({ A: { S: 'GoTo', D: T(`place (${to})`), SD: [tag(to), 'Fit'] } }),
+  (to, { tag }) => ({ A: { S: 'GoTo', D: T('unknown'), SD: [tag(to), 'Fit'] } }),
 ];
 
 /**
@@ -196,7 +197,7 @@ describe('links on inserted pages', () => {
     await insert(await book({ ways: [...WAYS, ...RARE_WAYS] }));
     const pages = await view(await save());
     expect(pages.map((p) => p.width)).toEqual([101, 201, 202, 203, 204, 102]);
-    for (const i of [2, 3, 4, 5]) expect(pages[i - 1].links).toEqual(times(7, 2, 3, 4, 5));
+    for (const i of [2, 3, 4, 5]) expect(pages[i - 1].links).toEqual(times(8, 2, 3, 4, 5));
     for (const i of [1, 6]) expect(pages[i - 1].links).toEqual(times(4, 1, 6)); // by the same names
   });
 
@@ -255,7 +256,7 @@ describe('links on inserted pages', () => {
     app.store.removePages([id(3), id(5)]);
     const pages = await view(await save());
     expect(pages.map((p) => p.width)).toEqual([101, 201, 203, 102]);
-    for (const i of [2, 3]) expect(pages[i - 1].links).toEqual(times(7, 2, 3));
+    for (const i of [2, 3]) expect(pages[i - 1].links).toEqual(times(8, 2, 3));
   });
 
   it('stay if they are on several pages at once, and one of these was not inserted', async () => {
@@ -348,8 +349,8 @@ describe('links on inserted pages', () => {
     expect([objects('Page'), pages.length]).toEqual([6, 6]);
     expect(objects('StructElem')).toBe(2); // those of the open document
     const shown = await view(disk[0]);
-    expect(shown[1].links).toEqual(times(3, 2, 3, 4, 5));
-    expect(shown[2].links).toEqual([...times(3, 2, 3, 4, 5), 'https://example.com/']);
+    expect(shown[1].links).toEqual(times(4, 2, 3, 4, 5));
+    expect(shown[2].links).toEqual([...times(4, 2, 3, 4, 5), 'https://example.com/']);
   });
 });
 
@@ -369,7 +370,7 @@ describe('links on duplicated pages', () => {
     app.store.duplicatePages([id(2)]);
     const pages = await view(await save());
     expect(pages.map((p) => p.width)).toEqual([201, 202, 202, 202, 203, 204]);
-    for (const i of [3, 4]) expect(pages[i - 1].links).toEqual(times(3, 1, i, 5, 6));
+    for (const i of [3, 4]) expect(pages[i - 1].links).toEqual(times(4, 1, i, 5, 6));
   });
 
   it('go if they lead to a page that was deleted, and lead to its image if it was replaced', async () => {
@@ -401,7 +402,7 @@ describe('combining files into a new document', () => {
     const pages = await view(file);
     expect(pages.map((p) => p.links)).toEqual([
       ...Array(2).fill(times(4, 1, 2)),
-      ...Array(4).fill(times(7, 3, 4, 5, 6)),
+      ...Array(4).fill(times(8, 3, 4, 5, 6)),
       ...Array(4).fill(times(4, 7, 8, 9, 10)),
     ]);
   });
