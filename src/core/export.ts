@@ -433,7 +433,8 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
     renumber(out);
   }
   progress(1, 'Writing file');
-  return out.save({ useObjectStreams: true, updateFieldAppearances: !cleanUp });
+  // The forms feature has drawn the fields by now. pdf-lib would try those again that it can't draw, and fail.
+  return out.save({ useObjectStreams: true, updateFieldAppearances: false });
 }
 
 async function makeCtx(
