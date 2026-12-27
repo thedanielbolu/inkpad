@@ -38,6 +38,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/links-on-inserted-pages` | `src/core/export.ts`, `src/core/leftovers.ts` and their tests: links between inserted and duplicated pages | 2026-12-27 |
 
 ## Next up
 
