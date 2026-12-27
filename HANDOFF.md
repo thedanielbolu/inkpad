@@ -13,27 +13,29 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-27 by Claude.
 
-- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus three fixes
-  from 2026-12-27, all merged at the owner's request. Typecheck, all 469 tests and the build pass.
+- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus five changes
+  from 2026-12-27, all merged at the owner's request. Typecheck, all 604 tests and the build pass.
   - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
     from another app. The pages stay text and the comments are really gone.
   - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
     after Extract, Split, Delete and Replace, and when a page was redacted.
+  - [PR #9](https://github.com/thedanielbolu/inkpad/pull/9) adds to PR #8: videos, sounds, icons and attached files leave
+    with their page too if the document also lists them by name, or if a button on another page plays them.
   - [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) keeps the signature when a signed PDF is saved again without
     a change.
-- `feature/ipad-touch` adds touch and stylus support for iPad, for both looks. It is the first step towards an
-  iPad app. [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) is open and ready to merge when the owner
-  decides. `main` with all three fixes is merged into it. It was tried in Safari on Apple's iPad simulator, and everything
-  found there is fixed and checked again. Typecheck, all 584 tests and the build pass.
+  - [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) adds touch and stylus support for iPad, for both looks. It is
+    the first step towards an iPad app. It was tried in Safari on Apple's iPad simulator, and everything found there is
+    fixed and checked again.
+- [PR #10](https://github.com/thedanielbolu/inkpad/pull/10), which fixes three ways in which saving made a PDF worse, is
+  open. The copy of this note on `fix/saving-loses-nothing` describes it.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
-  (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #6 or the touch support.
-- Both Mac downloads are linked from the start screen and the README. They don't have the fixes yet.
+  (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #5, PR #6 and PR #9.
+- Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
-- The owner's Mac runs a local build of PR #5 and [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) together, made before either was merged.
-  It says 0.4.0, build 0.4.0.1226, and isn't published. It doesn't have PR #7 and PR #8.
+- The owner's Mac runs a local build with PR #5 to PR #9. It says 0.4.0, build 0.4.0.1227, and isn't published.
 
 ## Working on now
 
@@ -44,26 +46,25 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. PR #5 waits for the owner's decision. Once it is in, ask the owner before running `pages.yml` from `main`. The website
-   needs that for PR #6 too, and the iPad for the touch support.
-2. Publish a Mac release with PR #6, PR #7 and PR #8 soon. Mac 0.4.0 still leaves data of missing pages in files, and
-   breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems.
-3. Take videos and sounds of missing pages out of the file too. See Known problems. Claude is working on it.
-4. Take removed comments off the screen as well. See Known problems.
-5. Fix the four smaller problems that turned up on the way: links inside an inserted PDF, what pages inherit, fields
-   without a box, and Reduce File Size. See Known problems. Claude has started on them in `fix/links-on-inserted-pages`
-   and `fix/saving-loses-nothing`.
-6. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
+1. Ask the owner before running `pages.yml` from `main`. The website needs that for PR #6 and PR #9, and the iPad for the
+   touch support.
+2. Publish a Mac release with PR #6, PR #7, PR #8 and PR #9 soon. Mac 0.4.0 still leaves data of missing pages in files,
+   and breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems.
+3. Take removed comments off the screen as well. See Known problems.
+4. PR #10 waits for the owner's decision. It conflicts with `main`, only in this note: keep the log entries of both
+   branches. It fixes what pages inherit, fields without a box, and Reduce File Size. Claude is working on links inside an
+   inserted PDF in `fix/links-on-inserted-pages`. See Known problems.
+5. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
    that takes nothing but its address.
-7. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+6. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
    needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
-8. Set up a Developer ID Application certificate with its private key and a `notarytool`
+7. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-9. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+8. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-10. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+9. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
 
 ## Not tested
@@ -78,6 +79,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   comments to a tagged PDF the way the PDF standard describes.
 - Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
   what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
+- PDFs with videos or sounds that Acrobat, InDesign or PowerPoint wrote. Tested with files made the way the PDF standard
+  describes.
 - PDFs signed with Acrobat or another app. Saving was tested with files signed by InkPad, and by a script for the
   password-protected ones.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
@@ -95,12 +98,13 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Files made with Mac 0.4.0**, or on the website before 2026-12-27, by extracting, splitting or deleting pages still have
   data of the missing pages in them, although no viewer shows it. In some PDFs that also goes for images and field values
-  of redacted pages. PR #8 only changes how new files are made. Make those again from the original. If there is none, open
-  the file on the website and save it with Remove Hidden Information.
-- **Videos and sounds of a missing page** can stay in the file, although PR #8 takes the rest of it out. It happens if the
-  document also lists them by name or as attached files, or if a button on another page plays them.
-- **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author, and
-  form fields that are on no page.
+  of redacted pages. Files made on the website since then can still have videos, sounds, icons and attached files of
+  missing pages, until it gets PR #9. PR #8 and PR #9 only change how new files are made. Make those again from the
+  original. If there is none, open the file on the website once it has PR #9, and save it with Remove Hidden Information.
+- **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author,
+  form fields that are on no page, and videos, sounds and icons that only a script uses. A button or script that stays
+  can still name something on a missing page, such as a form field. If a button points to the field itself, its value
+  stays too. `fix/links-on-inserted-pages` fixes that.
 - **Links inside an inserted PDF** don't work after saving. pdf-lib copies the page they lead to a second time.
 - **Pages that inherit** fonts, images or their size from the middle of the page tree lose them when the PDF is saved.
   None of the 136 PDFs from macOS is like that.
@@ -135,8 +139,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - When a page leaves the file, bookmarks and links to it go too, and bookmarks below one move up. The other pages keep the
-  label they had. A tag that spans pages keeps its place, but not its words. Files that keep all pages are written as
-  before.
+  label they had. A tag that spans pages keeps its place, but not its words. A video, sound, icon or attached file goes
+  with the last page that uses it. If nothing uses it, it stays, because a script can. A button that did something on a
+  missing page still does the rest. Files that keep all pages are written as before.
 - A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
   doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
@@ -146,6 +151,50 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · New Mac app on the owner's Mac
+
+- At the owner's request, built the Apple silicon app from the code of this branch, which has PR #5 to PR #9, and
+  installed it on the owner's Mac in place of build 0.4.0.1226. On this branch I changed only this note.
+- Used the same two settings on the command line as on 2026-12-26: an ad-hoc signature and a build number of its own,
+  0.4.0.1227.
+- On the same code before building: typecheck, 604/604 tests and the build.
+- Checked in the packaged app: the start screen in light and dark. A text box, a highlight and a turned page after saving
+  and reopening. A signed PDF kept the same bytes when it was saved without a change, and after a change was undone.
+  Extracted, redacted and deleted pages of PDFs with shared pictures, a form, tags and videos, and searched the files.
+  Remove Hidden Information on a PDF with comments that InkPad didn't make. The installed copy starts normally and opens
+  a PDF the way Finder does.
+- Not checked: the Intel app, or a downloaded copy under quarantine.
+- Left: the website, which needs the owner's decision, and a Mac release.
+
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · Merged with PR #5, then into `main`
+
+- The owner asked to merge PR #5 and PR #9. After PR #5 was in, I merged `main` into this branch. Only this note
+  conflicted. It describes `main` with PR #9 already.
+- On the merged code: typecheck, 604/604 tests and the build, and the checks in the Mac app from the entry below again.
+- Left: the website, a Mac release, and what Not tested says. No deployment, no version change.
+
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · Videos, sounds and files leave with their page
+
+- PR #8 still left videos, sounds, icons and attached files of a missing page in the file in some cases: if the document
+  also lists them by name, or if a button, link or bookmark that stays plays them. Now they go from those lists, unless a
+  page that stays uses them too. An action goes if it plays or hides something on a missing page, or jumps there. What
+  comes after it still happens. Before, that was lost after a jump.
+- Remove Hidden Information takes those lists out together with the scripts, because only scripts can use them. Before, a
+  video stayed in the file although its place on the page was removed.
+- Old PDFs can have all their pages a second time as a slideshow. It goes when a page is missing.
+- The change is in `src/core/leftovers.ts`, and one line of `sanitize.ts`. Added 20 tests in
+  [leftovers-media.test.ts](tests/leftovers-media.test.ts). They run the real export and pdf.js, and 19 fail on `main`. I
+  also broke 46 parts of it one at a time, and a test failed each time.
+- On `cf06fd3`: typecheck, 489/489 tests and the build. 544 exports from 136 PDFs that come with macOS are byte for byte
+  the same as with `main`. None of those PDFs has a video, a sound or an attached file. The scripts are not in this
+  repository.
+- Also on `cf06fd3`, in the Mac app from source through its menus, with a PDF that has all of the above: extract, split,
+  delete and save, a redacted page, and Remove Hidden Information. Checked the files with a search through all their
+  content, `qpdf --check` and PDFKit.
+- Merged with PR #5, `fix/links-on-inserted-pages` and `fix/saving-loses-nothing` in a scratch copy: typecheck and
+  675/675 tests. The links branch changes other places of `leftovers.ts`, so that file merges without a conflict.
+- Left: the owner's decision, a release, and what Not tested says. No merge, no deployment, no version change.
 
 ### 2026-12-27 · Claude · `feature/ipad-touch` · Merged `main` with PR #6, PR #7 and PR #8
 
