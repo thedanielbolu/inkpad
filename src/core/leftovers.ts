@@ -29,6 +29,35 @@ export function removeLeftovers(pdf: PDFDocument, before: PDFRef[], now: (number
   new Leftovers(pdf, before, now).remove(leftOut);
 }
 
+/** The entries of a name tree or a number tree. */
+function entriesOf({ dict, list }: Pick<Reader, 'dict' | 'list'>, tree: Value, kind: 'Names' | 'Nums'): [PDFObject, PDFObject][] {
+  const out: [PDFObject, PDFObject][] = [];
+  const seen = new Set<PDFDict>();
+  const todo = [tree];
+  while (todo.length) {
+    const node = dict(todo.pop());
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    const pairs = list(node.get(N(kind)));
+    for (let i = 0; i + 1 < pairs.length; i += 2) out.push([pairs[i], pairs[i + 1]]);
+    for (const kid of list(node.get(N('Kids'))).reverse()) todo.push(kid);
+  }
+  return out;
+}
+
+/** The places in a document that links can lead to by a name. */
+export function placesIn(pdf: PDFDocument): Map<string, PDFObject> {
+  const read = reader(pdf.context);
+  const names = read.dict(pdf.catalog.get(N('Names')));
+  const old = read.dict(pdf.catalog.get(N('Dests')));
+  const places = new Map<string, PDFObject>();
+  for (const [k, v] of [...entriesOf(read, names?.get(N('Dests')), 'Names'), ...(old?.entries() ?? [])]) {
+    const name = isText(k) || k instanceof PDFName ? latin1(k.asBytes()) : undefined;
+    if (name !== undefined && !places.has(name)) places.set(name, v);
+  }
+  return places;
+}
+
 /** What is left of a tag: 'cut' if only a link was in it that was taken off a page that stays. */
 type Left = 'all' | 'some' | 'none' | 'unknown' | 'cut';
 
@@ -154,20 +183,8 @@ class Leftovers {
     else d.delete(N(key));
   }
 
-  /** The entries of a name tree or a number tree. */
-  private entries(tree: Value, kind: 'Names' | 'Nums'): [PDFObject, PDFObject][] {
-    const out: [PDFObject, PDFObject][] = [];
-    const seen = new Set<PDFDict>();
-    const todo = [tree];
-    while (todo.length) {
-      const node = this.dict(todo.pop());
-      if (!node || seen.has(node)) continue;
-      seen.add(node);
-      const pairs = this.list(node.get(N(kind)));
-      for (let i = 0; i + 1 < pairs.length; i += 2) out.push([pairs[i], pairs[i + 1]]);
-      for (const kid of this.list(node.get(N('Kids'))).reverse()) todo.push(kid);
-    }
-    return out;
+  private entries(tree: Value, kind: 'Names' | 'Nums') {
+    return entriesOf({ dict: this.dict, list: this.list }, tree, kind);
   }
 
   /** Take entries out of a name tree or a number tree. */
@@ -184,10 +201,7 @@ class Leftovers {
   private destinations() {
     const { cat, names, places } = this;
     const old = this.dict(cat.get(N('Dests')));
-    for (const [k, v] of [...this.entries(names?.get(N('Dests')), 'Names'), ...(old?.entries() ?? [])]) {
-      const name = isText(k) || k instanceof PDFName ? latin1(k.asBytes()) : undefined;
-      if (name !== undefined && !places.has(name)) places.set(name, this.leadsAway(v));
-    }
+    for (const [name, v] of placesIn(this.pdf)) places.set(name, this.leadsAway(v));
     this.prune(names, 'Dests', 'Names', (v) => this.leadsAway(v));
     this.prune(names, 'Pages', 'Names', (v) => this.gone.has(v));
     for (const [k, v] of old?.entries() ?? []) if (this.leadsAway(v)) old!.delete(k);
@@ -459,20 +473,23 @@ class Leftovers {
 
   // ---------------------------------------------------------------- the rest
 
-  /** Articles that run through a missing page. */
+  /** Articles that run through a missing page. The catalog only lists those that were in this document from the start. */
   private articles() {
     const { cat, gone } = this;
-    const all = this.list(cat.get(N('Threads')));
-    for (const thread of all) {
-      const beads = new Set<PDFObject>();
-      let bead = this.dict(thread)?.get(N('F'));
-      while (bead && !beads.has(bead)) {
-        beads.add(bead);
-        bead = this.dict(bead)?.get(N('N'));
+    const seen = new Set<PDFObject>();
+    for (const lost of [...gone]) {
+      // Every part of an article leads to the next one, and the last one to the first.
+      let part: Value = lost;
+      while (part && !seen.has(part) && this.dict(part)?.has(N('N'))) {
+        seen.add(part);
+        gone.add(part);
+        const thread = this.dict(part)!.get(N('T'));
+        if (thread) gone.add(thread);
+        part = this.dict(part)!.get(N('N'));
       }
-      if ([...beads].some((b) => gone.has(b))) for (const v of [thread, ...beads]) gone.add(v);
     }
-    this.setList(cat, 'Threads', all, all.filter((t) => !gone.has(t)));
+    const all = this.list(cat.get(N('Threads')));
+    this.setList(cat, 'Threads', all, all.filter((t) => !gone.has(t) && !gone.has(this.dict(t)?.get(N('F')) as PDFObject)));
     for (const { node } of this.pages) {
       const on = this.list(node.get(N('B')));
       this.setList(node, 'B', on, on.filter((b) => !gone.has(b)));

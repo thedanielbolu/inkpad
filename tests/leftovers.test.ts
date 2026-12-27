@@ -351,8 +351,8 @@ function redact(i: number) {
 
 /** What a page that stays loses, because it also says something about other pages. */
 const SHARED_WORDS = ['ARTICLE', 'PRIVATE', 'RECIPIENT', 'SUMMARY', 'WEBPAGE'];
-/** What doesn't come along when a page is inserted into another document, such as links to other pages. */
-const ABOUT = ['ACTUAL', 'ALT', 'ALTANNOT', 'ATTACHED', 'CHAPTER', 'EXPANSION', 'ID', 'LABEL', 'LINKTO', 'NAMED', 'OLDPLACE', 'PART', 'PLACE', 'SECTION', 'TITLE'];
+/** What doesn't come along when a page is inserted into another document, such as bookmarks and the names of places. */
+const ABOUT = ['ACTUAL', 'ALT', 'ALTANNOT', 'ATTACHED', 'CHAPTER', 'EXPANSION', 'ID', 'LABEL', 'NAMED', 'OLDPLACE', 'PART', 'PLACE', 'SECTION', 'TITLE'];
 
 describe.each([['has its own list of fonts and images', false], ['shares one list with all pages', true]])('when each page %s, nothing of a missing page is in the file', (_how, shared) => {
   let source: Uint8Array;
@@ -413,6 +413,7 @@ describe('what belongs to the pages that stay keeps working', () => {
     // The first of the two copies is the original.
     expect(pages[0].links).toEqual([2, 1, 2, 1, 2, 1, 'https://example.com/URL_3_']);
     expect(pages[1].links).toEqual([2, 1, 2, 1, 2, 1, 'https://example.com/URL_2_']);
+    expect(pages[2].links).toEqual([2, 3, 2, 3, 2, 3, 'https://example.com/URL_3_']);
     expect(pages[0].fields).toEqual({ FIELD_3_: 'VALUE_3_', everywhere: 'same', choice: 'OPTION_3_' });
     expect(pages[1].fields).toEqual({ FIELD_2_: 'VALUE_2_', everywhere: 'same', choice: 'OPTION_3_' });
     expect(bookmarks).toEqual([
@@ -540,13 +541,14 @@ describe('what belongs to the pages that stay keeps working', () => {
     expect((await view(await only([2, 5, 6, 4]))).labels).toEqual(['ii', '2', '3', 'A-9']);
   });
 
-  it('for inserted pages, except links to other pages, which never do', async () => {
+  it('for inserted pages, and for links between them', async () => {
     await open(await book());
     await app.appendFile({ name: 'other.pdf', bytes: await book({ change: ({ annot }) => annot(3, { Subtype: 'Link', Dest: [0, 'Fit'] }) }) });
-    const file = await only([1, 7]);
+    const file = await only([1, 7, 8]);
     const { pages } = await view(file);
     expect(pages[0].links).toEqual([1, 1, 1, 'https://example.com/URL_1_']);
-    expect(pages[1].links).toEqual(['https://example.com/URL_3_']);
+    expect(pages[1].links).toEqual([2, 3, 2, 3, 2, 3, 'https://example.com/URL_3_']);
+    expect(pages[2].links).toEqual([2, 3, 2, 3, 2, 3, 'https://example.com/URL_4_']);
     expect(pages[1].fields).toMatchObject({ FIELD_3_: 'VALUE_3_', everywhere: 'same' });
     // What is on a page says so.
     const pdf = await PDFDocument.load(file);
