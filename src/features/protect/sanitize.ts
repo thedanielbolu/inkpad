@@ -117,7 +117,8 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     for (const p of pages) p.node.delete(N('AF'));
   }
   if (o.scripts) {
-    names?.delete(N('JavaScript'));
+    // The other ones are videos, sounds, icons and slideshows. Only scripts can use those by name.
+    for (const key of ['JavaScript', 'Renditions', 'AP', 'AlternatePresentations']) names?.delete(N(key));
     cat.delete(N('OpenAction'));
     cat.delete(N('AA'));
     const acro = lookupDict(pdf, cat.get(N('AcroForm')));
