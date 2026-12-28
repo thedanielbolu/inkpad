@@ -28,8 +28,8 @@ Last updated 2026-12-27 by Claude.
     fixed and checked again.
 - [PR #10](https://github.com/thedanielbolu/inkpad/pull/10), which fixes three ways in which saving made a PDF worse, is
   open. The copy of this note on `fix/saving-loses-nothing` describes it.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
-  (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #5, PR #6 and PR #9.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was last updated from `main`
+  (`6c97b80`) on 2026-12-27 and has PR #5 to PR #9.
 - Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
@@ -46,16 +46,16 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. Ask the owner before running `pages.yml` from `main`. The website needs that for PR #6 and PR #9, and the iPad for the
-   touch support.
+1. The website has PR #5 to PR #9. Ask the owner before running `pages.yml` from `main` again, for example once PR #10
+   is in.
 2. Publish a Mac release with PR #6, PR #7, PR #8 and PR #9 soon. Mac 0.4.0 still leaves data of missing pages in files,
    and breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems.
 3. Take removed comments off the screen as well. See Known problems.
 4. PR #10 waits for the owner's decision. It conflicts with `main`, only in this note: keep the log entries of both
    branches. It fixes what pages inherit, fields without a box, and Reduce File Size. Claude is working on links inside an
    inserted PDF in `fix/links-on-inserted-pages`. See Known problems.
-5. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
-   that takes nothing but its address.
+5. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
+   now, so that takes nothing but its address.
 6. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
    needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
@@ -98,9 +98,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Files made with Mac 0.4.0**, or on the website before 2026-12-27, by extracting, splitting or deleting pages still have
   data of the missing pages in them, although no viewer shows it. In some PDFs that also goes for images and field values
-  of redacted pages. Files made on the website since then can still have videos, sounds, icons and attached files of
-  missing pages, until it gets PR #9. PR #8 and PR #9 only change how new files are made. Make those again from the
-  original. If there is none, open the file on the website once it has PR #9, and save it with Remove Hidden Information.
+  of redacted pages. On the website, videos, sounds, icons and attached files of missing pages could stay until the update
+  with PR #9, late that day. PR #8 and PR #9 only change how new files are made. Make those again from the original. If
+  there is none, open the file on the website and save it with Remove Hidden Information.
 - **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author,
   form fields that are on no page, and videos, sounds and icons that only a script uses. A button or script that stays
   can still name something on a missing page, such as a form field. If a button points to the field itself, its value
@@ -151,6 +151,19 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `docs/site-update-2` · Website updated with PR #5, PR #6 and PR #9
+
+- At the owner's request, [deployed `main`](https://github.com/thedanielbolu/inkpad/actions/runs/52219246656) (`6c97b80`) to
+  GitHub Pages with `pages.yml`. The page, the script, the styles and the manifest are byte for byte the local build.
+- On the live site, in a browser with an empty profile: a signed PDF kept the same bytes when it was saved without a
+  change and after an undone one. A video and an attached file of page 1 were gone from an extract of page 3, and a file
+  of the whole document stayed. With simulated touch, the touch layout came on and two fingers zoomed. The checks for
+  PR #7 and PR #8 passed again.
+- Not checked: a real iPad, and Safari on the live site.
+- For scripted checks with simulated touch: load a page before switching touch on, and use one window at a time. Windows
+  that cover each other get no frames.
+- Left: a Mac release. Only this note changed. No version change.
 
 ### 2026-12-27 · Claude · `fix/media-of-missing-pages` · New Mac app on the owner's Mac
 
