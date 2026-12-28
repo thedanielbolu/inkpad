@@ -18,6 +18,7 @@ interface Thumb {
   label: HTMLElement;
   /** `${src}:${index}` the canvas shows, '' when not rendered. */
   drawn: string;
+  visible: boolean;
 }
 
 export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
@@ -40,6 +41,8 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       const id = (e.target as HTMLElement).dataset.pageId!;
+      const t = thumbs.get(id);
+      if (t) t.visible = e.isIntersecting;
       if (e.isIntersecting) pending.add(id);
       else pending.delete(id);
     }
@@ -119,7 +122,7 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
     const frame = h('div', { class: 'navigate-thumb-frame' }, canvas);
     const label = h('span', { class: 'navigate-thumb-label' });
     const b = h('button', { class: 'navigate-thumb', type: 'button', role: 'option', tabIndex: -1, dataset: { pageId: page.id } }, frame, label);
-    return { page, el: b, frame, canvas, label, drawn: '' };
+    return { page, el: b, frame, canvas, label, drawn: '', visible: false };
   }
 
   function rebuild() {
@@ -287,7 +290,10 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
   });
   app.on('annotations', () => {
     docGen++; // the one being drawn is out of date as well
-    for (const t of thumbs.values()) t.drawn = '';
+    for (const t of thumbs.values()) {
+      t.drawn = '';
+      if (!t.visible) t.canvas.width = t.canvas.height = 0; // the old picture would show for a moment once it is
+    }
     requeue();
   });
   app.viewer?.on('page', () => markCurrent(true));

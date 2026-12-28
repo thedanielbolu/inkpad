@@ -174,6 +174,7 @@ export class OrganizeView implements SelectionHost {
         t.px = 0;
         t.cancel = undefined;
         if (t.visible) this.ensureThumb(t);
+        else t.img.removeAttribute('src'); // the old picture would show for a moment once it is
       }
     });
   }
