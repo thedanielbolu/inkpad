@@ -138,17 +138,13 @@ class Leftovers {
 
   // ---------------------------------------------------------------- where things lead
 
-  /**
-   * True if a destination is on a missing page. `own`: it was in this document from the start. An inserted page comes
-   * without the rest of its document, so the names and page numbers it leads to mean nothing here.
-   */
-  private leadsAway(v: Value, own = true): boolean {
+  /** True if a destination is on a missing page. */
+  private leadsAway(v: Value): boolean {
     const o = this.look(v);
-    if (isText(o) || o instanceof PDFName) return !own || !!this.places.get(latin1(o.asBytes()));
+    if (isText(o) || o instanceof PDFName) return !!this.places.get(latin1(o.asBytes()));
     const at = o instanceof PDFDict ? this.look(o.get(N('D'))) : o;
     if (!(at instanceof PDFArray) || !at.size()) return false;
     const first = at.get(0);
-    if (first instanceof PDFNumber && !own) return true;
     const page = first instanceof PDFNumber ? this.before[first.asNumber()] : first;
     if (!page) return false;
     const tagged = this.dict(page)?.get(N('Pg')); // it leads to a tag, and so to the page of that
@@ -163,17 +159,17 @@ class Leftovers {
    * What is left of an action without jumps to missing pages and without what is done to something on them, such as
    * playing a video there. If it goes itself, that is what would follow it.
    */
-  private action(v: PDFObject, own = true): PDFObject[] {
+  private action(v: PDFObject): PDFObject[] {
     const a = this.dict(v);
     if (!a) return [v];
     const known = this.actions.get(a);
     if (known) return known;
     const goes = is(a, 'S', 'GoTo')
-      ? this.leadsAway(a.get(N('D')) ?? a.get(N('SD')), own)
+      ? this.leadsAway(a.get(N('D')) ?? a.get(N('SD')))
       : ['AN', 'Annotation', 'TA', 'T'].some((key) => this.gone.has(a.get(N(key))!));
     this.actions.set(a, goes ? [] : [v]); // in case it comes after itself
     const all = this.many(a, 'Next');
-    const left = all.flatMap((x) => this.action(x, own));
+    const left = all.flatMap((x) => this.action(x));
     if (!goes) {
       this.setList(a, 'Next', all, left);
       return [v];
@@ -184,9 +180,9 @@ class Leftovers {
   }
 
   /** Clean the action that something does. False if it had one and nothing is left of it. */
-  private does(d: PDFDict, key: PDFName, own = true): boolean {
+  private does(d: PDFDict, key: PDFName): boolean {
     const a = d.get(key);
-    const [first, ...others] = a ? this.action(a, own) : [];
+    const [first, ...others] = a ? this.action(a) : [];
     if (first === a) return true;
     // It can hold only one. Others can do that one too, so what comes next is added to a copy.
     const heir = others.length ? this.dict(first)?.clone(this.ctx) : undefined;
@@ -197,9 +193,9 @@ class Leftovers {
   }
 
   /** Clean the actions of a page or an annotation that run on some event. */
-  private events(d: PDFDict, own = true) {
+  private events(d: PDFDict) {
     const all = this.dict(d.get(N('AA')));
-    for (const key of all?.keys() ?? []) this.does(all!, key, own);
+    for (const key of all?.keys() ?? []) this.does(all!, key);
   }
 
   /** What an entry holds that can be one thing or a list of them. */
@@ -241,18 +237,17 @@ class Leftovers {
   }
 
   private links() {
-    this.pages.forEach(({ node, ref }, i) => {
-      const own = this.now[i] !== undefined;
-      this.events(node, own);
+    for (const { node, ref } of this.pages) {
+      this.events(node);
       const all = this.list(node.get(N('Annots')));
       const left = all.filter((v) => {
         const d = this.dict(v);
         if (!d) return true;
         const page = d.get(N('P'));
         if (page && !this.live.has(page)) d.set(N('P'), ref); // InkPad 0.4.0 left this on a second copy
-        this.events(d, own);
-        if (this.leadsAway(d.get(N('Dest')), own)) d.delete(N('Dest'));
-        else if (this.does(d, N('A'), own)) return true;
+        this.events(d);
+        if (this.leadsAway(d.get(N('Dest')))) d.delete(N('Dest'));
+        else if (this.does(d, N('A'))) return true;
         // It leads nowhere now. One that also draws something stays for that.
         if (!is(d, 'Subtype', 'Link') || d.has(N('AP'))) return true;
         this.cut.add(v);
@@ -260,7 +255,7 @@ class Leftovers {
         return false;
       });
       this.setList(node, 'Annots', all, left);
-    });
+    }
   }
 
   // ---------------------------------------------------------------- forms
