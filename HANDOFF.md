@@ -40,6 +40,9 @@ Last updated 2026-12-27 by Claude.
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
 - The owner's Mac runs a local build with PR #5 to PR #9. It says 0.4.0, build 0.4.0.1227, and isn't published.
+- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12) is open and ready to merge when the owner decides. Comments from
+  other apps leave the screen as soon as Remove Hidden Information is used, not only the saved file. Typecheck, all 642
+  tests and the build pass. Merged with PR #10 in a scratch copy, typecheck and all 696 tests pass.
 
 ## Working on now
 
@@ -47,7 +50,6 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `fix/removed-comments-on-screen` | Taking removed comments off the screen: `src/core/pdf.ts` (`withoutAnnotations`), `src/core/app.ts`, `src/ui/viewer.ts` (drawing pages), `thumbs.ts` in `navigate` and `organize`, `view.ts` in `organize`, `compare/sides.ts` and `compare/view.ts`, `comments/panel.ts`, `forms/layer.ts` and `forms/index.ts`, `pagetools/crop.ts` and `pagetools/form.ts`, `protect/index.ts` and `protect/sanitize.ts`, new tests. Not `src/core/export.ts` | 2026-12-27 |
 
 ## Next up
 
@@ -55,7 +57,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
    is in.
 2. Publish a Mac release with PR #6, PR #7, PR #8 and PR #9 soon. Mac 0.4.0 still leaves data of missing pages in files,
    and breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems.
-3. Take removed comments off the screen as well. See Known problems.
+3. Save PDFs that Preview has changed without turning their pages into images. See Known problems.
 4. PR #10 and PR #11 wait for the owner's decision. Any order works. Only this note conflicts: keep the log entries of
    both. PR #10 fixes what pages inherit, fields without a box, and Reduce File Size. PR #11 fixes links on inserted pages.
 5. Once both are in, two small changes make copied pages complete. Call `detachPages(src)` before `copyPages` in
@@ -74,6 +76,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
 11. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
+12. Show in the Attachments and Bookmarks panels and in Document Properties what Remove Hidden Information takes out. See
+   Known problems.
+13. List the comments of a file that is opened while the Comments panel shows. See Known problems.
 
 ## Not tested
 
@@ -85,6 +90,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   physical phone testing, a real printer, Windows and Linux.
 - Removing comments that Acrobat wrote. Tested with comments from Preview's PDF engine, and with a script that adds
   comments to a tagged PDF the way the PDF standard describes.
+- Removed comments leaving the screen in Safari and on an iPad. Checked in the Mac app and in Chromium.
 - Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
   what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
 - Links in PDFs that Word, InDesign, LibreOffice or LaTeX wrote, and clicking them in Acrobat. Tested with files from
@@ -124,8 +130,16 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   None of the 136 PDFs from macOS is like that.
 - **A form field without a box** makes InkPad save all pages as images, unless pages are left out.
 - **Reduce File Size** deletes what only objects lead to that pdf-lib can't read. `src/core/garbage.ts` handles that.
-- **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
-  that file is opened again.
+- **Remove Hidden Information** takes attached files, bookmarks and the title out of the saved file, but the Attachments and
+  Bookmarks panels and Document Properties show them until that file is opened again.
+- **Print and Export as Images** use the original pages if “Include comments and edits” is off. Removed comments are still
+  on those.
+- **PDFs that Preview has changed** can end up with all pages as images when they are saved, without selectable text, form
+  and links. InkPad says so then. It happens if the PDF had object streams before, and InkPad writes those itself. macOS
+  leaves the old ones in the file although nothing uses them, and pdf-lib reads them over the new objects. Found with
+  Preview's PDF engine in a script, not with Preview itself.
+- **The Comments panel** says “No comments yet” for a file that is opened while the panel shows. Switching to another tab
+  and back helps.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
   breaks any signature already in it. So does saving after a change. The old signature field then stays in the file,
@@ -159,6 +173,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - Links on a copied page lead to the copies that were made along with it, so a duplicated chapter is complete in itself.
   If there is no such copy, they lead to the original. They name their page themselves. The names of places in an inserted
   PDF don't come along, because the open document can use the same ones.
+- What Remove Hidden Information takes off the pages leaves the screen and the file by the same rule, `removedAnnotations()`
+  in `src/features/protect/sanitize.ts`. The files that were opened stay as they are, so Undo only has to draw again.
 - A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
   doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
@@ -168,6 +184,28 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/removed-comments-on-screen` · Removed comments leave the screen
+
+- After Remove Hidden Information, comments from other apps stayed on screen until the saved file was opened again. Now
+  they go at once from the pages, the thumbnails, Organize, Compare and the Comments panel. With only attached files
+  ticked, only their icons go. Undo, Redo, Turn Off and a restored draft work too. Crop and the previews of the page tools
+  leave them out as well.
+- Core says which kinds are gone, and everything that draws a page asks for it. [ARCHITECTURE.md](ARCHITECTURE.md) has the
+  rule. `viewer.rerender()` now also stops a drawing that is under way, which could win over the newer state before.
+- Leaving comments out means asking pdf.js about them first. If the document is closed at that moment, pdf.js never
+  finishes the drawing. `withoutAnnotations()` in `src/core/pdf.ts` handles that.
+- Added 16 tests in [removed-comments.test.ts](tests/removed-comments.test.ts) and one for the forms layer. They run the
+  whole window, the command, the export and pdf.js, only the painting is replaced. 16 fail without the change. I also
+  broke 35 parts of it one at a time, and a test failed each time.
+- On `18ba3de`: typecheck, 642/642 tests and the build. In the Mac app from source, through its menus and with mouse
+  clicks, with comments from Preview's PDF engine: remove, undo, redo, turn off, only attached files, Organize, zooming,
+  typing into a field afterwards, saving, and undo during Compare. I counted coloured pixels where the comments are. The
+  same check fails on `main`.
+- Also on `18ba3de`, in the web build in Chromium: remove, undo, redo, turn off and only attached files. Compare, saving
+  with a filled-in field and a restored draft were checked there on earlier commits of this branch. The scripts are not in
+  this repository.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-27 · Claude · `docs/site-update-2` · Website updated with PR #5, PR #6 and PR #9
 
