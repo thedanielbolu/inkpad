@@ -13,6 +13,7 @@ import { moveObjPoints } from '../core/store';
 import type { Obj, Page, Rect } from '../core/types';
 import { contextMenu, h } from '../core/ui';
 import { clamp, debounce, rectFromPoints, rectsIntersect, throttleRaf, unionRects } from '../core/util';
+import { TouchInput, isDirect, touchActive } from './touch';
 
 export interface PageView {
   id: string;
@@ -39,10 +40,29 @@ export interface ViewerEvents {
   scale: number;
   rendered: string;
   layout: void;
+  /** A drag or pinch started (true) or ended (false). */
+  gesture: boolean;
+}
+
+/** What a press on a page landed on. */
+export interface PressTarget {
+  pv: PageView;
+  x: number;
+  y: number;
+  hit: Obj | null;
+  /** Resize or endpoint handle id. */
+  handle: string | null;
+  objEl: HTMLElement | null;
+  /** Another small item that the handle is drawn over (touch screens). A tap means that one, a drag the handle. */
+  under?: Obj;
 }
 
 const GAP = 16;
 const PAD = 24;
+/** The page that crosses this height of the view is the current one. */
+const LINE = 0.35;
+/** Longest smooth scroll to expect from a browser. */
+const JUMP_MS = 1500;
 const MAX_CANVAS_PIXELS = 16_777_216;
 
 /** Scale point-based geometry of an object from one box to another. */
@@ -65,12 +85,32 @@ export class Viewer extends Emitter<ViewerEvents> {
   views = new Map<string, PageView>();
   scale = 1;
   zoomMode: 'fit-width' | 'fit-page' | 'custom' = 'fit-width';
-  currentPageId: string | null = null;
   private io: IntersectionObserver;
   private renderQueueRunning = false;
   private editor: { commit(): void } | null = null;
   private lastDown: { id: string; t: number; x: number; y: number } | null = null;
   private dragging = false;
+  private dragMove: ((ev: PointerEvent) => void) | null = null;
+  private dragEnd: (() => void) | null = null;
+  /** The current page. Read `currentPageId` instead, which first checks whether the person has scrolled. */
+  private pageId: string | null = null;
+  /** How far the view is scrolled past the top of the current page, to keep the place when things move. */
+  private pageOffset = 0;
+  /**
+   * A jump or an edit chose the current page. It stays current until the person scrolls, because turning, adding
+   * or deleting pages must not hand its place to a neighbour. Otherwise it is simply the page in view.
+   */
+  private chosen = false;
+  /** Scroll position that the current page goes with, to notice when the person scrolls. */
+  private seenTop: number | null = null;
+  /** A smooth jump may be on its way until then. */
+  private jumpEnds = 0;
+  private jumpTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Scale the pages were last laid out at. */
+  private placedScale = 0;
+  /** Another view covered this one, so the scroll position has to be put back. */
+  private revealOnShow = false;
+  private touch: TouchInput;
 
   constructor(private app: App) {
     super();
@@ -81,8 +121,12 @@ export class Viewer extends Emitter<ViewerEvents> {
     const st = app.store;
     st.on('doc', () => {
       this.zoomMode = 'fit-width';
+      this.pagesEl.replaceChildren(); // the place in the old document means nothing in the new one
+      this.pageId = this.seenTop = null;
+      this.pageOffset = this.jumpEnds = 0;
       this.rebuild();
       this.el.scrollTop = 0;
+      this.look();
     });
     st.on('change', (c) => {
       if (c.structure) this.rebuild();
@@ -94,13 +138,19 @@ export class Viewer extends Emitter<ViewerEvents> {
     app.on('tool', () => this.updateToolClass());
 
     new ResizeObserver(debounce(() => this.layout(), 60)).observe(this.el);
-    this.el.addEventListener('scroll', throttleRaf(() => this.updateCurrentPage()), { passive: true });
+    this.el.addEventListener('scroll', throttleRaf(() => this.look()), { passive: true });
     this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.el.addEventListener('pointerdown', () => (this.jumpEnds = 0), true);
+    this.el.addEventListener('keydown', (e) => {
+      if (/^( |ArrowUp|ArrowDown|Home|End)$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) this.jumpEnds = 0;
+    });
     this.pagesEl.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     this.pagesEl.addEventListener('pointermove', (e) => this.onHover(e));
     this.pagesEl.addEventListener('contextmenu', (e) => this.onContextMenu(e));
+    this.touch = new TouchInput(app, this);
     this.el.addEventListener('pointerdown', (e) => {
       if (e.target === this.el || e.target === this.pagesEl) {
+        if (this.touch.pointerDown(e, null)) return;
         this.commitEdits();
         this.app.store.clearSelection();
       }
@@ -112,9 +162,19 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   /** Recreate page views to match the store (reuses views of unchanged pages). */
   rebuild() {
+    this.look(); // while the pages are still where the person saw them
     const pages = this.app.store.pages;
-    const anchor = this.currentPageId;
     const keep = new Set(pages.map((p) => p.id));
+    if (this.pageId && !keep.has(this.pageId)) {
+      // The current page is going away: stay at the same spot, on the page that takes its place. That is the one
+      // now at its number, or the next one that is left when pages before it went too.
+      const old = Array.from(this.pagesEl.children, (el) => (el as HTMLElement).dataset.pageId!);
+      const at = Math.max(0, old.indexOf(this.pageId));
+      const left = old.slice(at + 1).find((id) => keep.has(id));
+      const next = left ? pages.findIndex((p) => p.id === left) : pages.length - 1;
+      this.pageId = pages[Math.min(at, next)]?.id ?? null;
+    }
+    this.chosen = true;
     for (const [id, pv] of this.views) {
       if (!keep.has(id)) {
         this.destroyView(pv);
@@ -135,9 +195,47 @@ export class Viewer extends Emitter<ViewerEvents> {
       frag.append(pv.el);
     }
     this.pagesEl.replaceChildren(frag);
-    this.layout();
-    if (anchor && this.views.has(anchor)) this.goToPage(anchor, { instant: true });
-    this.updateCurrentPage();
+    this.place();
+    // The page may be the same but its number can be new.
+    if (this.pageId) this.emit('page', this.pageId);
+  }
+
+  /** The scroll positions at which a good part of a page is in view. */
+  private inView(pv: PageView): [lowest: number, highest: number] {
+    const { offsetTop, offsetHeight } = pv.el;
+    const { clientHeight } = this.el;
+    const part = Math.min(offsetHeight, clientHeight * LINE);
+    return [offsetTop + part - clientHeight, offsetTop + offsetHeight + GAP - 1 - part];
+  }
+
+  /** After the pages got `grow` times as large, or moved: put what was at the top of the view back there. */
+  private keepPlace(grow: number) {
+    this.revealOnShow = false;
+    const pv = this.pageId ? this.views.get(this.pageId) : undefined;
+    if (!pv) {
+      this.look();
+      return;
+    }
+    const { el } = this;
+    const { offsetTop } = pv.el;
+    // The space above a page does not grow with it.
+    const gap = pv.el.previousElementSibling ? GAP : Infinity;
+    const d = this.pageOffset;
+    this.pageOffset = d > 0 ? d * grow : d < -gap ? (d + gap) * grow - gap : d;
+    const goal = offsetTop + this.pageOffset;
+    const [lowest, highest] = this.inView(pv);
+    // A page that was chosen stays current, so it has to stay in view, even if turning made it shorter. So does the
+    // one that Fit Page has just fitted: with its neighbour as the current page, the next relayout would fit that one.
+    const stays = this.chosen || this.zoomMode === 'fit-page';
+    const to = stays ? clamp(goal, lowest, highest) : goal;
+    if (Math.abs(el.scrollTop - to) >= 1) el.scrollTop = to;
+    this.seenTop = el.scrollTop;
+    this.jumpEnds = 0;
+    // Nobody scrolled, so the page number stays too, unless another page has taken over the view.
+    if (stays || (this.seenTop > lowest - 1 && this.seenTop < highest + 1)) return;
+    const at = this.pageInView()!;
+    this.pageOffset = goal - at.offsetTop;
+    this.setPage(at.dataset.pageId!);
   }
 
   private createView(page: Page): PageView {
@@ -188,7 +286,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     const availH = Math.max(100, this.el.clientHeight - PAD * 2);
     if (this.zoomMode === 'custom') return this.scale;
     if (this.zoomMode === 'fit-page') {
-      const cur = (this.currentPageId && this.app.store.page(this.currentPageId)) || pages[0];
+      const cur = (this.pageId && this.app.store.page(this.pageId)) || pages[0];
       const d = this.displaySize(cur);
       return clamp(Math.min(availW / d.w, availH / d.h), 0.1, 8);
     }
@@ -198,17 +296,28 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   /** Apply the current scale to every page view. */
   layout() {
+    this.look(); // while the pages are still where the person saw them
+    this.place();
+  }
+
+  private place() {
     if (!this.app.store.isOpen) {
       this.pagesEl.replaceChildren();
       return;
     }
     // While another view (Organize, Compare) covers the viewer it has no size: keep the current
     // scale and bitmaps instead of re-rendering everything at a tiny scale.
-    if (this.isHidden()) return;
+    if (this.isHidden()) {
+      this.revealOnShow = true;
+      return;
+    }
     const next = this.computeScale();
     const changed = Math.abs(next - this.scale) > 1e-4;
     this.scale = next;
     for (const pv of this.views.values()) this.sizeView(pv);
+    const grow = this.placedScale ? next / this.placedScale : 1;
+    this.placedScale = next;
+    this.keepPlace(grow);
     if (changed) this.emit('scale', this.scale);
     this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id));
     this.refreshLayers();
@@ -471,13 +580,22 @@ export class Viewer extends Emitter<ViewerEvents> {
   }
 
   private addHandles(el: HTMLElement, o: Obj, type: ObjectType, s: number) {
-    if (type.handles) {
-      for (const hd of type.handles(o)) {
-        el.append(h('div', { class: 'pv-handle pv-handle-point', dataset: { handle: hd.id }, style: `left:${(hd.x - o.x) * s}px;top:${(hd.y - o.y) * s}px;cursor:${hd.cursor || 'move'}` }));
+    const own = type.handles?.(o);
+    if (!own && (type.resizable === false || type.autoSize)) return;
+    // Touch screens give handles more room, and on a small item they would leave nothing to drag. So say which
+    // way each one points from the middle, and when neighbours are close together: touch.css moves them outward.
+    const out = (fx: number, fy: number) => `--ox:${clamp(fx * 2 - 1, -1, 1)};--oy:${clamp(fy * 2 - 1, -1, 1)}`;
+    const spots = own ?? [{ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y }, { x: o.x, y: o.y + o.h }];
+    let gap = Infinity;
+    for (const a of spots) for (const b of spots) if (a !== b) gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y) * s);
+    if (gap < 90) el.classList.add(gap < 44 ? 'obj-tiny' : 'obj-compact');
+    if (own) {
+      for (const hd of own) {
+        const dir = out(o.w > 2 ? (hd.x - o.x) / o.w : 0.5, o.h > 2 ? (hd.y - o.y) / o.h : 0.5);
+        el.append(h('div', { class: 'pv-handle pv-handle-point', dataset: { handle: hd.id }, style: `left:${(hd.x - o.x) * s}px;top:${(hd.y - o.y) * s}px;cursor:${hd.cursor || 'move'};${dir}` }));
       }
       return;
     }
-    if (type.resizable === false || type.autoSize) return;
     const pos: [string, number, number, string][] = [
       ['nw', 0, 0, 'nwse-resize'], ['n', 0.5, 0, 'ns-resize'], ['ne', 1, 0, 'nesw-resize'], ['e', 1, 0.5, 'ew-resize'],
       ['se', 1, 1, 'nwse-resize'], ['s', 0.5, 1, 'ns-resize'], ['sw', 0, 1, 'nesw-resize'], ['w', 0, 0.5, 'ew-resize'],
@@ -485,7 +603,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     for (const [id, fx, fy, cursor] of pos) {
       if (type.resizable === 'aspect' && fx === 0.5) continue;
       if (type.resizable === 'aspect' && fy === 0.5) continue;
-      el.append(h('div', { class: 'pv-handle', dataset: { handle: id }, style: `left:${fx * 100}%;top:${fy * 100}%;cursor:${cursor}` }));
+      el.append(h('div', { class: 'pv-handle', dataset: { handle: id }, style: `left:${fx * 100}%;top:${fy * 100}%;cursor:${cursor};${out(fx, fy)}` }));
     }
   }
 
@@ -535,22 +653,60 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   // ------------------------------------------------------------------ navigation & zoom
 
-  currentPageIndex() {
-    return this.currentPageId ? this.app.store.pageIndex(this.currentPageId) : 0;
+  /** The page being read: the one that a jump or a change chose, or else the one in view. */
+  get currentPageId(): string | null {
+    this.look();
+    return this.pageId;
   }
 
-  private updateCurrentPage() {
-    const top = this.el.scrollTop + this.el.clientHeight * 0.35;
-    let cur: string | null = null;
-    for (const pv of this.views.values()) {
-      if (pv.el.offsetTop <= top) cur = pv.id;
-      else break;
+  currentPageIndex() {
+    const id = this.currentPageId;
+    return id ? this.app.store.pageIndex(id) : 0;
+  }
+
+  /**
+   * Work out the current page when the person has scrolled. Scroll events come late while the browser is busy, so
+   * whoever is about to use the page, or to move the pages, looks first.
+   */
+  private look() {
+    // While another view covers this one nothing has a position, and right after that the old one is yet to be put back.
+    if (this.revealOnShow || this.isHidden()) return;
+    const { scrollTop, scrollHeight, clientHeight } = this.el;
+    if (this.pageId && this.seenTop !== null) {
+      // When the view grows at the end of the document, the browser moves it up. Nobody scrolled.
+      const there = Math.abs(scrollTop - Math.min(this.seenTop, scrollHeight - clientHeight)) < 2;
+      if (there) this.jumpEnds = 0;
+      if (there || performance.now() < this.jumpEnds) return;
     }
-    cur = cur || this.app.store.pages[0]?.id || null;
-    if (cur !== this.currentPageId) {
-      this.currentPageId = cur;
-      if (cur) this.emit('page', cur);
+    const at = this.pageInView();
+    this.chosen = false;
+    this.seenTop = at ? scrollTop : null;
+    this.pageOffset = at ? scrollTop - at.offsetTop : 0;
+    this.setPage(at?.dataset.pageId ?? null);
+  }
+
+  /** The page a third of the way down the view. Goes by the screen: the store can already be ahead of it. */
+  private pageInView(): HTMLElement | undefined {
+    const { scrollTop, clientHeight, scrollHeight } = this.el;
+    const pages = this.pagesEl.children as HTMLCollectionOf<HTMLElement>;
+    const last = pages.length - 1;
+    // The first and last pages can be too short to get there.
+    if (scrollTop <= 0) return pages[0];
+    if (scrollTop >= scrollHeight - clientHeight - 1) return pages[last];
+    // Halve the range each time: this runs on every scroll, and a document can have thousands of pages.
+    let lo = 0, hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (pages[mid].offsetTop > scrollTop + clientHeight * LINE) hi = mid - 1;
+      else lo = mid;
     }
+    return pages[lo];
+  }
+
+  private setPage(id: string | null) {
+    if (id === this.pageId) return;
+    this.pageId = id;
+    if (id && this.app.store.page(id)) this.emit('page', id);
   }
 
   /** Scroll to a page (by id or 0-based index), optionally to a y position in page coordinates. */
@@ -564,9 +720,22 @@ export class Viewer extends Emitter<ViewerEvents> {
       const c = this.pageToClient(pv, o.x ?? 0, o.y);
       const r = pv.el.getBoundingClientRect();
       top = pv.el.offsetTop + (c.y - r.top) - this.el.clientHeight * 0.25;
+      // At the foot of a page, leave enough of that page in view for it to stay the current one.
+      if (!this.isHidden()) top = Math.min(top, this.inView(pv)[1]);
     }
-    this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
-    this.currentPageId = page.id;
+    this.pageId = page.id;
+    this.pageOffset = top - pv.el.offsetTop;
+    this.chosen = true;
+    // Nothing can scroll while another view covers this one: go there when it is shown again.
+    if (this.isHidden()) this.revealOnShow = true;
+    else {
+      this.seenTop = clamp(top, 0, Math.max(0, this.el.scrollHeight - this.el.clientHeight));
+      this.jumpEnds = o.instant ? 0 : performance.now() + JUMP_MS;
+      clearTimeout(this.jumpTimer);
+      // If something else stopped the jump half way, go by where it stopped.
+      if (!o.instant) this.jumpTimer = setTimeout(() => this.look(), JUMP_MS + 20);
+      this.el.scrollTo({ top: Math.max(0, top), behavior: o.instant ? 'instant' : 'smooth' } as ScrollToOptions);
+    }
     this.emit('page', page.id);
   }
 
@@ -588,21 +757,38 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   setZoom(z: 'fit-width' | 'fit-page' | number, anchor?: { cx: number; cy: number }) {
     const before = anchor ? this.pageAt(anchor.cx, anchor.cy) : null;
-    const curId = this.currentPageId;
-    const curPv = curId ? this.views.get(curId) : undefined;
-    const relTop = curPv ? (this.el.scrollTop - curPv.el.offsetTop) / Math.max(1, curPv.el.offsetHeight) : 0;
     if (typeof z === 'number') {
       this.zoomMode = 'custom';
       this.scale = clamp(z, 0.1, 8);
     } else this.zoomMode = z;
-    this.layout();
+    this.layout(); // stays at the same spot on the current page
     if (before && anchor) {
       const after = this.pageToClient(before.pv, before.x, before.y);
       this.el.scrollTop += after.y - anchor.cy;
       this.el.scrollLeft += after.x - anchor.cx;
-    } else if (curPv) {
-      this.el.scrollTop = curPv.el.offsetTop + relTop * curPv.el.offsetHeight;
+      this.look();
     }
+  }
+
+  /** Set the zoom so the page point under (x, y) ends up under (toX, toY). Works between pages too. */
+  zoomAt(z: number, x: number, y: number, toX = x, toY = y) {
+    let pv: PageView | null = null;
+    let best = Infinity;
+    for (const v of this.views.values()) {
+      const r = v.el.getBoundingClientRect();
+      const d = Math.max(r.top - y, y - r.bottom, 0);
+      if (d < best) [pv, best] = [v, d];
+      if (!d) break;
+    }
+    const before = pv && this.clientToPage(pv, x, y);
+    this.zoomMode = 'custom';
+    this.scale = clamp(z, 0.1, 8);
+    this.layout();
+    if (!pv || !before) return;
+    const after = this.pageToClient(pv, before.x, before.y);
+    this.el.scrollTop += after.y - toY;
+    this.el.scrollLeft += after.x - toX;
+    this.look();
   }
 
   zoomBy(factor: number, anchor?: { cx: number; cy: number }) {
@@ -610,6 +796,7 @@ export class Viewer extends Emitter<ViewerEvents> {
   }
 
   private onWheel(e: WheelEvent) {
+    this.jumpEnds = 0;
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
@@ -621,6 +808,10 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** An in-place editor (e.g. text editing) registers here so saves/clicks can commit it. */
   setEditor(editor: { commit(): void } | null) {
     this.editor = editor;
+  }
+
+  get isEditing() {
+    return !!this.editor;
   }
 
   /** Commit any in-place edit in progress. */
@@ -647,29 +838,69 @@ export class Viewer extends Emitter<ViewerEvents> {
   /** Track a pointer drag in page coordinates of `pv`. */
   trackDrag(pv: PageView, start: PointerEvent, onMove: (x: number, y: number, ev: PointerEvent) => void, onUp?: (x: number, y: number, ev: PointerEvent) => void) {
     this.dragging = true;
+    this.emit('gesture', true);
     const id = start.pointerId;
+    let last = start;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
+      last = ev;
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       onMove(p.x, p.y, ev);
     };
+    this.dragMove = move;
+    this.dragEnd = () => up(last);
+    // A finger's events stay with the element it landed on. Redrawing can remove that element mid-drag, so
+    // send them to the viewer instead.
+    if (isDirect(start)) {
+      try {
+        this.el.setPointerCapture(id);
+      } catch {
+        /* the finger is already up */
+      }
+    }
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       this.dragging = false;
+      this.dragMove = this.dragEnd = null;
       const p = this.clientToPage(pv, ev.clientX, ev.clientY);
       onUp?.(p.x, p.y, ev);
+      this.emit('gesture', false);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
   }
 
-  private hitTest(page: Page, x: number, y: number): Obj | null {
-    for (let i = page.objs.length - 1; i >= 0; i--) {
-      const o = page.objs[i];
+  /**
+   * Every point a move went through, in page coordinates. Browsers send one move a frame, and Safari on iPad far
+   * fewer, with the points in between packed inside it. A drawing needs them all. Except from a mouse: on Windows those
+   * are whole pixels, a step apart, and would turn a smooth line into a staircase.
+   */
+  trail(pv: PageView, move: PointerEvent): { x: number; y: number; ev: PointerEvent }[] {
+    const all = (move.pointerType !== 'mouse' && move.getCoalescedEvents?.()) || [];
+    return (all.length ? all : [move]).map((ev) => ({ ...this.clientToPage(pv, ev.clientX, ev.clientY), ev }));
+  }
+
+  get isDragging() {
+    return this.dragging;
+  }
+
+  /** Feed a held-back move to the drag in progress (see TouchInput). */
+  replayDrag(ev: PointerEvent) {
+    this.dragMove?.(ev);
+  }
+
+  /** Finish a drag whose last event never came (the app was switched, or the screen locked). */
+  endDrag() {
+    this.dragEnd?.();
+  }
+
+  private hitTest(objs: Obj[], x: number, y: number): Obj | null {
+    for (let i = objs.length - 1; i >= 0; i--) {
+      const o = objs[i];
       const type = this.app.registry.objectTypes.get(o.type);
       const inBox = x >= o.x - 2 && x <= o.x + o.w + 2 && y >= o.y - 2 && y <= o.y + o.h + 2;
       if (type?.hitTest ? type.hitTest(o, x, y) : inBox) return o;
@@ -677,15 +908,62 @@ export class Viewer extends Emitter<ViewerEvents> {
     return null;
   }
 
+  /** Can the item be dragged? Highlights stay on their text. */
+  canMove(o: Obj): boolean {
+    return !o.locked && this.app.registry.objectTypes.get(o.type)?.movable !== false;
+  }
+
+  /** Items that are hard to hit with a finger. Not highlights: they are wide, and the text beside them is wanted too. */
+  private smallItems(page: Page): Obj[] {
+    return page.objs.filter((o) => Math.min(o.w, o.h) * this.scale < 44 && this.app.registry.objectTypes.get(o.type)?.movable !== false);
+  }
+
+  /** A fingertip covers more than a point: when it just misses a small item or a thin line, look a little way around it. */
+  private hitNear(page: Page, x: number, y: number): Obj | null {
+    const hit = this.hitTest(page.objs, x, y);
+    if (hit) return hit;
+    const small = this.smallItems(page);
+    // A drawn box or a pen drawing can be large, but only its line can be hit. Types like that test for it themselves.
+    const near = page.objs.filter((o) => {
+      const type = this.app.registry.objectTypes.get(o.type);
+      return small.includes(o) || (!!type?.hitTest && type.movable !== false);
+    });
+    for (let i = 0; near.length && i < 16; i++) {
+      const r = (i < 8 ? 6 : 12) / this.scale, a = (i * Math.PI) / 4;
+      const o = this.hitTest(near, x + Math.cos(a) * r, y + Math.sin(a) * r);
+      if (o) return o;
+    }
+    return null;
+  }
+
+  /** What a press lands on: the item, and its handle if it is on one. `near` allows for a finger that just misses. */
+  private pick(pv: PageView, ev: MouseEvent, near: boolean): PressTarget {
+    const target = ev.target as HTMLElement;
+    const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
+    const objEl = target.closest<HTMLElement>('.obj');
+    const handle = target.closest<HTMLElement>('[data-handle]');
+    let under: Obj | undefined;
+    if (handle && touchActive()) {
+      const other = this.hitTest(this.smallItems(pv.page), x, y);
+      if (other && other.id !== objEl?.dataset.id) under = other;
+      // On touch screens a handle reaches further than what is drawn. A small item right there comes first.
+      const r = handle.getBoundingClientRect();
+      const drawn = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+      if (under && !drawn) return { pv, x, y, hit: under, handle: null, objEl: null };
+    }
+    const hit = objEl ? this.app.store.obj(objEl.dataset.id!) || null : near ? this.hitNear(pv.page, x, y) : this.hitTest(pv.page.objs, x, y);
+    return { pv, x, y, hit, handle: (hit && handle?.dataset.handle) || null, objEl, under };
+  }
+
   private onHover(e: PointerEvent) {
-    if (this.dragging || e.buttons) return;
+    if (this.dragging || e.buttons || e.pointerType === 'touch') return;
     const tool = this.app.tool();
     if (!tool?.pointerHover) return;
     const pvEl = (e.target as HTMLElement).closest('.pv') as HTMLElement | null;
     const pv = pvEl && this.views.get(pvEl.dataset.pageId!);
     if (!pv) return;
     const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
-    tool.pointerHover({ app: this.app, page: pv.page, pv, x, y, ev: e, hit: this.hitTest(pv.page, x, y) });
+    tool.pointerHover({ app: this.app, page: pv.page, pv, x, y, ev: e, hit: this.hitTest(pv.page.objs, x, y) });
   }
 
   private onPointerDown(ev: PointerEvent) {
@@ -696,19 +974,24 @@ export class Viewer extends Emitter<ViewerEvents> {
     const pvEl = target.closest('.pv') as HTMLElement | null;
     const pv = pvEl ? this.views.get(pvEl.dataset.pageId!) : undefined;
     if (!pv) return;
+    const at = this.pick(pv, ev, ev.pointerType === 'touch' && this.app.tool()?.id === 'select');
+    if (!this.touch.pointerDown(ev, at)) this.press(ev, at);
+  }
+
+  /**
+   * Use the active tool at a point, or select, move and resize. Touch input calls this once it knows the
+   * gesture, with `drag` set when the finger is already moving, so a tap and then a drag is no double tap.
+   */
+  press(ev: PointerEvent, { pv, x, y, hit, handle, objEl }: PressTarget, drag = false) {
     const store = this.app.store;
-    const { x, y } = this.clientToPage(pv, ev.clientX, ev.clientY);
     const tool = this.app.tool();
-    const handleEl = target.closest('[data-handle]') as HTMLElement | null;
-    const objEl = target.closest('.obj') as HTMLElement | null;
-    const hit = objEl ? store.obj(objEl.dataset.id!) || null : this.hitTest(pv.page, x, y);
 
     // Finish an in-place edit when clicking elsewhere.
     if (this.editor && !(objEl && objEl.contains(document.activeElement))) this.commitEdits();
 
-    if (handleEl && hit) {
+    if (handle && hit) {
       ev.preventDefault();
-      this.startHandleDrag(pv, ev, hit, handleEl.dataset.handle!);
+      this.startHandleDrag(pv, ev, hit, handle);
       return;
     }
     if (tool && tool.id !== 'select' && tool.id !== 'hand' && tool.pointerDown) {
@@ -735,8 +1018,8 @@ export class Viewer extends Emitter<ViewerEvents> {
       ev.preventDefault();
       this.el.focus({ preventScroll: true });
       const now = performance.now();
-      const dbl = this.lastDown && this.lastDown.id === hit.id && now - this.lastDown.t < 450 && Math.hypot(ev.clientX - this.lastDown.x, ev.clientY - this.lastDown.y) < 6;
-      this.lastDown = { id: hit.id, t: now, x: ev.clientX, y: ev.clientY };
+      const dbl = !drag && this.lastDown && this.lastDown.id === hit.id && now - this.lastDown.t < 450 && Math.hypot(ev.clientX - this.lastDown.x, ev.clientY - this.lastDown.y) < (isDirect(ev) ? 30 : 6);
+      this.lastDown = drag ? null : { id: hit.id, t: now, x: ev.clientX, y: ev.clientY };
       if (ev.shiftKey || ev.metaKey) {
         store.toggleSelect(hit.id);
         return;
@@ -744,12 +1027,7 @@ export class Viewer extends Emitter<ViewerEvents> {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
       if (dbl) {
         this.lastDown = null;
-        const type = this.app.registry.objectTypes.get(hit.type);
-        const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${hit.id}"]`);
-        if (type?.onDoubleClick && el && !hit.locked) {
-          type.onDoubleClick(hit, el, { app: this.app, page: pv.page, pv, scale: this.scale, selected: true });
-          return;
-        }
+        if (this.openEditor(pv, hit)) return;
       }
       if (!hit.locked) this.startMove(pv, ev, x, y);
       return;
@@ -759,6 +1037,22 @@ export class Viewer extends Emitter<ViewerEvents> {
     this.el.focus({ preventScroll: true });
     if (!ev.shiftKey) store.clearSelection();
     this.startMarquee(pv, ev, x, y);
+  }
+
+  /** Open an object's own editor, as a double click does. */
+  private openEditor(pv: PageView, o: Obj): boolean {
+    const type = this.app.registry.objectTypes.get(o.type);
+    const el = pv.objLayer.querySelector<HTMLElement>(`.obj[data-id="${o.id}"]`);
+    if (!type?.onDoubleClick || !el || o.locked) return false;
+    type.onDoubleClick(o, el, { app: this.app, page: pv.page, pv, scale: this.scale, selected: true });
+    return true;
+  }
+
+  /** Edit the single selected object (touch selection bar). */
+  editSelection() {
+    const f = this.app.store.selection.length === 1 ? this.app.store.find(this.app.store.selection[0]) : null;
+    const pv = f && this.views.get(f.page.id);
+    if (f && pv) this.openEditor(pv, f.obj);
   }
 
   private startPan(ev: PointerEvent) {
@@ -772,14 +1066,16 @@ export class Viewer extends Emitter<ViewerEvents> {
       this.el.classList.remove('panning');
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   private startMove(pv: PageView, ev: PointerEvent, x0: number, y0: number) {
     const store = this.app.store;
-    const ids = store.selection.filter((id) => pv.page.objs.some((o) => o.id === id && !o.locked && this.app.registry.objectTypes.get(o.type)?.movable !== false));
+    const ids = store.selection.filter((id) => pv.page.objs.some((o) => o.id === id && this.canMove(o)));
     if (!ids.length) return;
     const before = store.checkpoint();
     const objs = ids.map((id) => store.obj(id)!);
@@ -815,7 +1111,17 @@ export class Viewer extends Emitter<ViewerEvents> {
     const before = store.checkpoint();
     const orig = structuredClone(o);
     const from: Rect = { x: o.x, y: o.y, w: o.w, h: o.h };
-    this.trackDrag(pv, ev, (x, y, e) => {
+    // A finger can land well beside the handle, and small items have theirs further out on touch screens, for a
+    // trackpad as well. Go by how far the pointer moves, or the item would jump to it.
+    const off = { x: 0, y: 0 };
+    if (isDirect(ev) || touchActive()) {
+      const p = this.clientToPage(pv, ev.clientX, ev.clientY);
+      const at = type?.handles?.(o).find((hd) => hd.id === handle);
+      off.x = p.x - (at?.x ?? (handle.includes('w') ? o.x : handle.includes('e') ? o.x + o.w : p.x));
+      off.y = p.y - (at?.y ?? (handle.includes('n') ? o.y : handle.includes('s') ? o.y + o.h : p.y));
+    }
+    this.trackDrag(pv, ev, (px, py, e) => {
+      const x = px - off.x, y = py - off.y;
       if (type?.onHandleDrag) {
         type.onHandleDrag(o, handle, x, y, e);
       } else {
@@ -879,37 +1185,52 @@ export class Viewer extends Emitter<ViewerEvents> {
     // Let the browser handle selected text (Copy).
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && this.textLayers(pv).some(layer => layer.contains(sel.anchorNode))) return;
+    // Touching and holding text selects it. Our own long press is not trusted, a browser's says 'touch'.
+    const held = !e.isTrusted || (e as PointerEvent).pointerType === 'touch';
+    if (held && this.app.tool()?.textSelect && this.isTextTarget(pv, target)) return;
     e.preventDefault();
     const store = this.app.store;
-    const { x, y } = this.clientToPage(pv, e.clientX, e.clientY);
-    const objEl = target.closest('.obj') as HTMLElement | null;
-    const hit = objEl ? store.obj(objEl.dataset.id!) : this.hitTest(pv.page, x, y);
-    const items: MenuItem[] = [];
+    const { x, y, hit: on, under } = this.pick(pv, e, held && this.app.tool()?.id === 'select');
+    const hit = (held && under) || on;
     if (hit) {
       if (!store.selection.includes(hit.id)) store.select([hit.id]);
-      const objs = store.selectedObjs();
-      const type = this.app.registry.objectTypes.get(hit.type);
-      items.push(
-        { label: 'Copy', shortcut: 'Mod+C', run: () => this.copySelection() },
-        { label: 'Duplicate', shortcut: 'Mod+D', run: () => store.duplicateObjs(store.selection) },
-        '-',
-        { label: 'Bring to Front', run: () => store.reorderObj(hit.id, 'front') },
-        { label: 'Send to Back', run: () => store.reorderObj(hit.id, 'back') },
-        { label: hit.locked ? 'Unlock' : 'Lock', run: () => store.updateObjs(store.selection, (o) => (o.locked = !hit.locked), hit.locked ? 'Unlock' : 'Lock') },
-      );
-      const extra = [...(type?.contextItems?.(hit, this.app) || []), ...this.app.registry.objectMenu.flatMap((fn) => fn(objs, this.app))];
-      if (extra.length) items.push('-', ...extra);
-      items.push('-', { label: 'Delete', shortcut: 'Delete', danger: true, run: () => store.removeObjs(store.selection) });
-    } else {
-      if (this.app.clipboard?.length) items.push({ label: 'Paste', shortcut: 'Mod+V', run: () => this.paste(pv.id, x, y) });
-      items.push(
-        { label: 'Rotate Page Right', run: () => store.rotatePages([pv.id], 90) },
-        { label: 'Rotate Page Left', run: () => store.rotatePages([pv.id], -90) },
-      );
-      const extra = this.app.registry.pageMenu.flatMap((fn) => fn(pv.page, x, y, this.app));
-      if (extra.length) items.push('-', ...extra);
+      contextMenu(e.clientX, e.clientY, this.objectItems(hit));
+      return;
     }
+    const items: MenuItem[] = [];
+    if (this.app.clipboard?.length) items.push({ label: 'Paste', shortcut: 'Mod+V', run: () => this.paste(pv.id, x, y) });
+    items.push(
+      { label: 'Rotate Page Right', run: () => store.rotatePages([pv.id], 90) },
+      { label: 'Rotate Page Left', run: () => store.rotatePages([pv.id], -90) },
+    );
+    const extra = this.app.registry.pageMenu.flatMap((fn) => fn(pv.page, x, y, this.app));
+    if (extra.length) items.push('-', ...extra);
     contextMenu(e.clientX, e.clientY, items);
+  }
+
+  /** The selection's context menu at a client point (touch selection bar). */
+  selectionMenu(x: number, y: number) {
+    const o = this.app.store.selectedObjs()[0];
+    if (o) contextMenu(x, y, this.objectItems(o));
+  }
+
+  /** Menu for the selected objects; `hit` is the one that was pressed. */
+  private objectItems(hit: Obj): MenuItem[] {
+    const store = this.app.store;
+    const objs = store.selectedObjs();
+    const type = this.app.registry.objectTypes.get(hit.type);
+    const items: MenuItem[] = [
+      { label: 'Copy', shortcut: 'Mod+C', run: () => this.copySelection() },
+      { label: 'Duplicate', shortcut: 'Mod+D', run: () => store.duplicateObjs(store.selection) },
+      '-',
+      { label: 'Bring to Front', run: () => store.reorderObj(hit.id, 'front') },
+      { label: 'Send to Back', run: () => store.reorderObj(hit.id, 'back') },
+      { label: hit.locked ? 'Unlock' : 'Lock', run: () => store.updateObjs(store.selection, (o) => (o.locked = !hit.locked), hit.locked ? 'Unlock' : 'Lock') },
+    ];
+    const extra = [...(type?.contextItems?.(hit, this.app) || []), ...this.app.registry.objectMenu.flatMap((fn) => fn(objs, this.app))];
+    if (extra.length) items.push('-', ...extra);
+    items.push('-', { label: 'Delete', shortcut: 'Delete', danger: true, run: () => store.removeObjs(store.selection) });
+    return items;
   }
 
   // ------------------------------------------------------------------ clipboard & keyboard actions
@@ -964,6 +1285,12 @@ export class Viewer extends Emitter<ViewerEvents> {
   isTextTarget(pv: PageView, target: EventTarget | null): boolean {
     return target instanceof HTMLElement && !target.classList.contains('endOfContent')
       && this.textLayers(pv).some(layer => layer !== target && layer.contains(target));
+  }
+
+  /** True for a text node in the selectable text of any page. */
+  isTextNode(node: Node): boolean {
+    const pv = this.views.get((node.parentElement?.closest('.pv') as HTMLElement | null)?.dataset.pageId || '');
+    return !!pv && this.isTextTarget(pv, node.parentElement);
   }
 
   /**

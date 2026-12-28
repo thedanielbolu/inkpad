@@ -222,7 +222,8 @@
 .app[data-ui='mercury'] .m-status .st-btn:hover { background: var(--row-pressed); }
 .app[data-ui='mercury'] .m-status .st-page { width: 30px; height: 24px; border: 0; background: none; text-align: right; font: inherit; color: var(--label); }
 .app[data-ui='mercury'] .m-status .st-count { color: var(--caption); padding: 0 2px 0 3px; }
-@container (max-width: 860px) { .app[data-ui='mercury'] .m-status { display: none; } }
+/* The mode bar and this capsule need 920px side by side. */
+@container (max-width: 920px) { .app[data-ui='mercury'] .m-status { display: none; } }
 .app[data-ui='mercury'] .m-launcher:not([hidden]) ~ .m-status { display: none; }
 
 /* A short message over the page */

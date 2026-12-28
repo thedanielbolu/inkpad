@@ -72,7 +72,7 @@ function placeNote(app: App, pageId: string, x: number, y: number) {
     text: '', author: app.author(), modified: Date.now(), replies: [], status: 'open',
   }, { label: 'Add note' });
   app.setTool('select');
-  requestAnimationFrame(() => openThread(o.id, 'text'));
+  openThread(o.id, 'text');
 }
 
 function placeStamp(app: App, pageId: string, x: number, y: number) {

@@ -8,7 +8,7 @@
 import { ArrowLeftRight, ChevronDown, ChevronUp, Minus, Plus, Replace, ScanEye, X, FileDiff } from 'lucide-static';
 import type { App } from '../../core/app';
 import type { Rect, TextItem } from '../../core/types';
-import { h, isTyping, svgEl } from '../../core/ui';
+import { h, isTyping, onTwoFingers, svgEl } from '../../core/ui';
 import { type PageRef, type Side, dispSize, pageText, releaseSide, renderPage, rotateRect, yieldUi } from './sides';
 import { type Change, type Mark, type Word, buildChanges, buildWords, diffKeys, marksByPage } from './textdiff';
 import { diffPixels, paintMask, regionsFromMask } from './visual';
@@ -68,6 +68,13 @@ interface RowState {
 const fmtIn = (pt: number) => (pt / 72).toFixed(2);
 const pct = (r: Rect, w: number, hgt: number) => `left:${(r.x / w) * 100}%;top:${(r.y / hgt) * 100}%;width:${(r.w / w) * 100}%;height:${(r.h / hgt) * 100}%`;
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** A place in a column of pages. See `anchorOf`. */
+interface Anchor {
+  row: number;
+  frac: number;
+  above: number;
+}
 
 export class CompareView {
   private host!: HTMLElement;
@@ -337,8 +344,56 @@ export class CompareView {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-idx]');
       if (t) this.select(Number(t.dataset.idx), true);
     });
-    this.root.replaceChildren(this.head, h('div', { class: 'compare-body' }, h('div', { class: 'compare-panes' }, pa.el, pb.el), this.list));
+    const panes = h('div', { class: 'compare-panes' }, pa.el, pb.el);
+    this.pinch(panes);
+    this.root.replaceChildren(this.head, h('div', { class: 'compare-body' }, panes, this.list));
     this.renderList();
+  }
+
+  /** Two fingers scroll and zoom both columns, also with one finger in each. */
+  private pinch(panes: HTMLElement) {
+    let s: S = 'a';
+    let from = { x: 0, y: 0 }, by = { k: 1, dx: 0, dy: 0 };
+    let origin = '';
+    const show = (transform: string) => {
+      for (const c of panes.querySelectorAll<HTMLElement>('.compare-cells')) Object.assign(c.style, { transform, transformOrigin: transform && origin });
+    };
+    onTwoFingers(panes, {
+      start: (x, y) => {
+        s = this.driver = x < this.panes.b.getBoundingClientRect().left ? 'a' : 'b';
+        from = { x, y };
+        by = { k: 1, dx: 0, dy: 0 };
+        const r = this.panes[s].querySelector('.compare-cells')?.getBoundingClientRect();
+        origin = r ? `${x - r.left}px ${y - r.top}px` : '';
+      },
+      move: (k, dx, dy) => {
+        by = { k: Math.max(ZOOM_MIN / this.zoom, Math.min(ZOOM_MAX / this.zoom, k)), dx, dy };
+        show(`translate(${dx}px, ${dy}px) scale(${by.k})`);
+      },
+      end: () => {
+        show('');
+        if (!this.zoomable) return;
+        // The distance between two fingers that scroll is never quite steady.
+        if (Math.abs(by.k - 1) < 0.04) this.panes[s].scrollBy({ left: -by.dx, top: -by.dy, behavior: 'instant' as ScrollBehavior });
+        else this.zoomAt(s, this.zoom * by.k, from.x, from.y, from.x + by.dx, from.y + by.dy);
+      },
+    });
+  }
+
+  /** Zoom so that what is at (x, y) in column `s` ends up at (toX, toY). */
+  private zoomAt(s: S, z: number, x: number, y: number, toX: number, toY: number) {
+    const pane = this.panes[s];
+    const r = this.anchorOf(s, pane.scrollTop + y - pane.getBoundingClientRect().top).row;
+    const box = () => this.slot(s, r)!.getBoundingClientRect();
+    const a = box();
+    this.setZoom(z);
+    const b = box();
+    this.muteUntil = performance.now() + 250;
+    pane.scrollLeft += b.left + ((x - a.left) / Math.max(1, a.width)) * b.width - toX;
+    pane.scrollTop += b.top + ((y - a.top) / Math.max(1, a.height)) * b.height - toY;
+    const other = this.panes[s === 'a' ? 'b' : 'a'];
+    this.syncTo(s === 'a' ? 'b' : 'a', this.anchorOf(s));
+    other.scrollLeft = pane.scrollLeft;
   }
 
   /** Build the page rows of both columns (sized to fit half the width; canvases render lazily). */
@@ -409,7 +464,7 @@ export class CompareView {
     const xFrac = pane.scrollWidth > pane.clientWidth ? (pane.scrollLeft + pane.clientWidth / 2) / pane.scrollWidth : 0.5;
     this.layout();
     this.muteUntil = performance.now() + 250;
-    pane.scrollTop = this.rowTop('a', at.row) + at.frac * this.rowHeight('a', at.row);
+    pane.scrollTop = this.topOf('a', at);
     this.syncTo('b', at);
     for (const s of SIDES) {
       const el = this.panes[s];
@@ -724,7 +779,7 @@ export class CompareView {
     this.layout();
     this.observeResize();
     this.muteUntil = performance.now() + 250;
-    this.panes.a.scrollTop = this.rowTop('a', at.row) + at.frac * this.rowHeight('a', at.row);
+    this.panes.a.scrollTop = this.topOf('a', at);
     this.syncTo('b', at);
     void this.run();
   }
@@ -905,11 +960,13 @@ export class CompareView {
     return Math.max(1, (next ? next.offsetTop : this.panes[s].scrollHeight) - this.rowTop(s, r));
   }
 
-  /** Which page row is at the top of a column, and how far into it. */
-  private anchorOf(s: S): { row: number; frac: number } {
+  /**
+   * Which page row is at the top of a column, or at a given height in it, and how far into the row that is. `above` is
+   * the distance to the first row in the space over it, so that both columns reach the very top together.
+   */
+  private anchorOf(s: S, y = this.panes[s].scrollTop): Anchor {
     const cells = this.cells?.[s] ?? [];
-    if (!cells.length) return { row: 0, frac: 0 };
-    const y = this.panes[s].scrollTop;
+    if (!cells.length) return { row: 0, frac: 0, above: 0 };
     let lo = 0;
     let hi = cells.length - 1;
     while (lo < hi) {
@@ -917,13 +974,18 @@ export class CompareView {
       if (cells[mid].offsetTop <= y) lo = mid;
       else hi = mid - 1;
     }
-    return { row: lo, frac: Math.max(0, Math.min(1, (y - this.rowTop(s, lo)) / this.rowHeight(s, lo))) };
+    const into = y - this.rowTop(s, lo);
+    return { row: lo, frac: Math.max(0, Math.min(1, into / this.rowHeight(s, lo))), above: Math.max(0, -into) };
   }
 
-  private syncTo(s: S, at: { row: number; frac: number }) {
-    const pane = this.panes[s];
+  /** The scroll position that puts an anchor at the top of a column. */
+  private topOf(s: S, at: Anchor) {
+    return this.rowTop(s, at.row) + at.frac * this.rowHeight(s, at.row) - at.above;
+  }
+
+  private syncTo(s: S, at: Anchor) {
     this.muteUntil = Math.max(this.muteUntil, performance.now() + 120);
-    pane.scrollTop = this.rowTop(s, at.row) + at.frac * this.rowHeight(s, at.row);
+    this.panes[s].scrollTop = this.topOf(s, at);
   }
 
   private onScroll(s: S) {

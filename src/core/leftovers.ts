@@ -3,8 +3,8 @@
  *
  * The export changes the opened document in place, and pdf-lib writes every object it holds. So a page that was deleted,
  * left out of an extract or replaced by an image of it would stay in the file with everything on it, although no viewer
- * shows it. The rest of the document can lead to such a page too, or repeat what it says: bookmarks, links, form fields,
- * tags, page labels, or a list of images that all pages share.
+ * shows it. The rest of the document can lead to such a page too, or repeat what it says: bookmarks, links, buttons, form
+ * fields, tags, page labels, the document's lists of files and videos, or a list of images that all pages share.
  *
  * So `removeLeftovers` first takes the missing pages out of all that, in a way that keeps the rest working. Then it
  * deletes what nothing needs any more (garbage.ts).
@@ -27,6 +27,35 @@ function pagesOf(pdf: PDFDocument) {
  */
 export function removeLeftovers(pdf: PDFDocument, before: PDFRef[], now: (number | undefined)[], leftOut = true) {
   new Leftovers(pdf, before, now).remove(leftOut);
+}
+
+/** The entries of a name tree or a number tree. */
+function entriesOf({ dict, list }: Pick<Reader, 'dict' | 'list'>, tree: Value, kind: 'Names' | 'Nums'): [PDFObject, PDFObject][] {
+  const out: [PDFObject, PDFObject][] = [];
+  const seen = new Set<PDFDict>();
+  const todo = [tree];
+  while (todo.length) {
+    const node = dict(todo.pop());
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    const pairs = list(node.get(N(kind)));
+    for (let i = 0; i + 1 < pairs.length; i += 2) out.push([pairs[i], pairs[i + 1]]);
+    for (const kid of list(node.get(N('Kids'))).reverse()) todo.push(kid);
+  }
+  return out;
+}
+
+/** The places in a document that links can lead to by a name. */
+export function placesIn(pdf: PDFDocument): Map<string, PDFObject> {
+  const read = reader(pdf.context);
+  const names = read.dict(pdf.catalog.get(N('Names')));
+  const old = read.dict(pdf.catalog.get(N('Dests')));
+  const places = new Map<string, PDFObject>();
+  for (const [k, v] of [...entriesOf(read, names?.get(N('Dests')), 'Names'), ...(old?.entries() ?? [])]) {
+    const name = isText(k) || k instanceof PDFName ? latin1(k.asBytes()) : undefined;
+    if (name !== undefined && !places.has(name)) places.set(name, v);
+  }
+  return places;
 }
 
 /** What is left of a tag: 'cut' if only a link was in it that was taken off a page that stays. */
@@ -52,8 +81,10 @@ class Leftovers {
   private cut = new Set<PDFObject>();
   /** Named destinations: true if they are on a missing page. */
   private places = new Map<string, boolean>();
-  /** Files attached to something that goes, and to something that stays. */
-  private files = { gone: new Set<PDFObject>(), kept: new Set<PDFObject>() };
+  /** What was taken off something that stays, such as an action that plays a video on a missing page. */
+  private dropped: PDFObject[] = [];
+  /** What is left of each action. */
+  private actions = new Map<PDFDict, PDFObject[]>();
 
   constructor(
     private pdf: PDFDocument,
@@ -78,8 +109,8 @@ class Leftovers {
       this.bookmarks();
       this.labels();
       this.articles();
-      this.attachments();
       this.appData();
+      this.named(); // last, because what has just gone uses nothing any more
     }
     collectGarbage(this.pdf, this.gone);
   }
@@ -107,17 +138,13 @@ class Leftovers {
 
   // ---------------------------------------------------------------- where things lead
 
-  /**
-   * True if a destination is on a missing page. `own`: it was in this document from the start. An inserted page comes
-   * without the rest of its document, so the names and page numbers it leads to mean nothing here.
-   */
-  private leadsAway(v: Value, own = true): boolean {
+  /** True if a destination is on a missing page. */
+  private leadsAway(v: Value): boolean {
     const o = this.look(v);
-    if (isText(o) || o instanceof PDFName) return !own || !!this.places.get(latin1(o.asBytes()));
+    if (isText(o) || o instanceof PDFName) return !!this.places.get(latin1(o.asBytes()));
     const at = o instanceof PDFDict ? this.look(o.get(N('D'))) : o;
     if (!(at instanceof PDFArray) || !at.size()) return false;
     const first = at.get(0);
-    if (first instanceof PDFNumber && !own) return true;
     const page = first instanceof PDFNumber ? this.before[first.asNumber()] : first;
     if (!page) return false;
     const tagged = this.dict(page)?.get(N('Pg')); // it leads to a tag, and so to the page of that
@@ -128,46 +155,63 @@ class Leftovers {
     return false;
   }
 
-  /** What is left of an action once jumps to missing pages are out of it, with all that would follow them. */
-  private action(v: Value, own = true, seen = new Set<PDFObject>()): Value {
+  /**
+   * What is left of an action without jumps to missing pages and without what is done to something on them, such as
+   * playing a video there. If it goes itself, that is what would follow it.
+   */
+  private action(v: PDFObject): PDFObject[] {
     const a = this.dict(v);
-    if (!a || seen.has(a)) return v;
-    seen.add(a);
-    if (is(a, 'S', 'GoTo') && this.leadsAway(a.get(N('D')) ?? a.get(N('SD')), own)) return undefined;
-    const next = a.get(N('Next'));
-    if (next) {
-      const all = this.look(next) instanceof PDFArray ? this.list(next) : [next];
-      this.setList(a, 'Next', all, all.filter((x) => this.action(x, own, seen)));
+    if (!a) return [v];
+    const known = this.actions.get(a);
+    if (known) return known;
+    const goes = is(a, 'S', 'GoTo')
+      ? this.leadsAway(a.get(N('D')) ?? a.get(N('SD')))
+      : ['AN', 'Annotation', 'TA', 'T'].some((key) => this.gone.has(a.get(N(key))!));
+    this.actions.set(a, goes ? [] : [v]); // in case it comes after itself
+    const all = this.many(a, 'Next');
+    const left = all.flatMap((x) => this.action(x));
+    if (!goes) {
+      this.setList(a, 'Next', all, left);
+      return [v];
     }
-    return v;
+    this.dropped.push(a);
+    this.actions.set(a, left);
+    return left;
+  }
+
+  /** Clean the action that something does. False if it had one and nothing is left of it. */
+  private does(d: PDFDict, key: PDFName): boolean {
+    const a = d.get(key);
+    const [first, ...others] = a ? this.action(a) : [];
+    if (first === a) return true;
+    // It can hold only one. Others can do that one too, so what comes next is added to a copy.
+    const heir = others.length ? this.dict(first)?.clone(this.ctx) : undefined;
+    heir?.set(N('Next'), this.ctx.obj([...this.many(heir, 'Next'), ...others]));
+    if (first) d.set(key, heir ?? first);
+    else d.delete(key);
+    return !!first;
   }
 
   /** Clean the actions of a page or an annotation that run on some event. */
-  private events(d: PDFDict, own = true) {
+  private events(d: PDFDict) {
     const all = this.dict(d.get(N('AA')));
-    for (const [key, v] of all?.entries() ?? []) if (!this.action(v, own)) all!.delete(key);
+    for (const key of all?.keys() ?? []) this.does(all!, key);
+  }
+
+  /** What an entry holds that can be one thing or a list of them. */
+  private many(d: PDFDict, key: string): PDFObject[] {
+    const v = d.get(N(key));
+    return this.look(v) instanceof PDFArray ? this.list(v) : v ? [v] : [];
   }
 
   private setList(d: PDFDict, key: string, all: PDFObject[], left: PDFObject[]) {
-    if (left.length === all.length) return;
+    if (left.length === all.length && left.every((v, i) => v === all[i])) return;
     if (left.length) d.set(N(key), this.ctx.obj(left));
     else d.delete(N(key));
   }
 
-  /** The entries of a name tree or a number tree. */
-  private entries(tree: Value, kind: 'Names' | 'Nums'): [PDFObject, PDFObject][] {
-    const out: [PDFObject, PDFObject][] = [];
-    const seen = new Set<PDFDict>();
-    const todo = [tree];
-    while (todo.length) {
-      const node = this.dict(todo.pop());
-      if (!node || seen.has(node)) continue;
-      seen.add(node);
-      const pairs = this.list(node.get(N(kind)));
-      for (let i = 0; i + 1 < pairs.length; i += 2) out.push([pairs[i], pairs[i + 1]]);
-      for (const kid of this.list(node.get(N('Kids'))).reverse()) todo.push(kid);
-    }
-    return out;
+  private entries(tree: Value, kind: 'Names' | 'Nums') {
+    return entriesOf({ dict: this.dict, list: this.list }, tree, kind);
   }
 
   /** Take entries out of a name tree or a number tree. */
@@ -184,31 +228,26 @@ class Leftovers {
   private destinations() {
     const { cat, names, places } = this;
     const old = this.dict(cat.get(N('Dests')));
-    for (const [k, v] of [...this.entries(names?.get(N('Dests')), 'Names'), ...(old?.entries() ?? [])]) {
-      const name = isText(k) || k instanceof PDFName ? latin1(k.asBytes()) : undefined;
-      if (name !== undefined && !places.has(name)) places.set(name, this.leadsAway(v));
-    }
+    for (const [name, v] of placesIn(this.pdf)) places.set(name, this.leadsAway(v));
     this.prune(names, 'Dests', 'Names', (v) => this.leadsAway(v));
     this.prune(names, 'Pages', 'Names', (v) => this.gone.has(v));
     for (const [k, v] of old?.entries() ?? []) if (this.leadsAway(v)) old!.delete(k);
-    const open = this.look(cat.get(N('OpenAction')));
-    if (open instanceof PDFDict ? !this.action(open) : this.leadsAway(open)) cat.delete(N('OpenAction'));
+    if (this.dict(cat.get(N('OpenAction')))) this.does(cat, N('OpenAction'));
+    else if (this.leadsAway(cat.get(N('OpenAction')))) cat.delete(N('OpenAction'));
   }
 
   private links() {
-    this.pages.forEach(({ node, ref }, i) => {
-      const own = this.now[i] !== undefined;
-      this.events(node, own);
+    for (const { node, ref } of this.pages) {
+      this.events(node);
       const all = this.list(node.get(N('Annots')));
       const left = all.filter((v) => {
         const d = this.dict(v);
         if (!d) return true;
         const page = d.get(N('P'));
-        if (page && !this.live.has(page)) d.set(N('P'), ref); // copying a page can leave this on a second copy
-        this.events(d, own);
-        if (this.leadsAway(d.get(N('Dest')), own)) d.delete(N('Dest'));
-        else if (d.has(N('A')) && !this.action(d.get(N('A')), own)) d.delete(N('A'));
-        else return true;
+        if (page && !this.live.has(page)) d.set(N('P'), ref); // InkPad 0.4.0 left this on a second copy
+        this.events(d);
+        if (this.leadsAway(d.get(N('Dest')))) d.delete(N('Dest'));
+        else if (this.does(d, N('A'))) return true;
         // It leads nowhere now. One that also draws something stays for that.
         if (!is(d, 'Subtype', 'Link') || d.has(N('AP'))) return true;
         this.cut.add(v);
@@ -216,7 +255,7 @@ class Leftovers {
         return false;
       });
       this.setList(node, 'Annots', all, left);
-    });
+    }
   }
 
   // ---------------------------------------------------------------- forms
@@ -243,6 +282,16 @@ class Leftovers {
         top = up;
       }
       if (!inForm.has(top)) this.field(top, inForm, undefined, true);
+    }
+    // A field goes with its last box, also if no form has it any more and only a button still mentions it.
+    for (const v of [...gone]) {
+      let field = this.dict(v)?.get(N('Parent'));
+      while (field && !gone.has(field)) {
+        const boxes = this.dict(field)?.get(N('Kids'));
+        if (!boxes || this.list(boxes).some((box) => !gone.has(box))) break;
+        gone.add(field);
+        field = this.dict(field)?.get(N('Parent'));
+      }
     }
     // A signature on a missing page is also known to the document, with the certificate of whoever signed.
     for (const v of [...gone]) {
@@ -306,7 +355,7 @@ class Leftovers {
     if (!cat.has(N('StructTreeRoot'))) return;
     const root = this.dict(cat.get(N('StructTreeRoot')));
     const tags = new Map<PDFDict, PDFObject>();
-    const kidsOf = (tag: PDFDict) => (this.look(tag.get(N('K'))) instanceof PDFArray ? this.list(tag.get(N('K'))) : [tag.get(N('K'))].filter((k) => k !== undefined));
+    const kidsOf = (tag: PDFDict) => this.many(tag, 'K');
     const onPage = (page: Value): Left => (page && this.live.has(page) ? 'all' : page && gone.has(page) ? 'none' : 'unknown');
 
     const visit = (v: PDFObject, page: Value, depth = 0): Left => {
@@ -345,7 +394,7 @@ class Leftovers {
       kept.add(tag);
       for (const k of kidsOf(tag)) todo.push(k);
     }
-    for (const [tag, v] of tags) kept.has(tag) ? this.attached(tag, this.files.kept) : gone.add(v);
+    for (const [tag, v] of tags) if (!kept.has(tag)) gone.add(v);
     const goes = (v: PDFObject) => !kept.has(this.dict(v)!);
     this.prune(root, 'IDTree', 'Names', goes);
     this.prune(root, 'ParentTree', 'Nums', (v) => goes(v) && this.list(v).every(goes));
@@ -355,7 +404,8 @@ class Leftovers {
   private silence(v: PDFObject, kidsOf?: (tag: PDFDict) => PDFObject[]) {
     const tag = this.dict(v);
     if (!tag?.has(N('S'))) return;
-    this.attached(tag, this.files.gone);
+    const files = tag.get(N('AF'));
+    if (files) this.dropped.push(files);
     const place = new Set(['Type', 'S', 'P', 'K', 'Pg', 'ID', 'Lang', 'NS', 'R', 'C', 'A', 'Ref'].map(N));
     for (const key of tag.keys()) if (!place.has(key)) tag.delete(key);
     const plain = (a: PDFObject): PDFObject => {
@@ -391,7 +441,7 @@ class Leftovers {
         const d = this.dict(ref);
         const below = d ? read(d) : [];
         const target = d?.get(N('Dest')) ?? d?.get(N('A'));
-        const lost = !d || (d.has(N('Dest')) ? this.leadsAway(target) : target ? !this.action(target) : d.has(N('First')) && !below.length);
+        const lost = !d || (d.has(N('Dest')) ? this.leadsAway(target) : target ? this.action(target)[0] !== target : d.has(N('First')) && !below.length);
         if (lost) {
           changed = true;
           for (const it of below) out.push(it);
@@ -459,46 +509,72 @@ class Leftovers {
 
   // ---------------------------------------------------------------- the rest
 
-  /** Articles that run through a missing page. */
+  /** Articles that run through a missing page. The catalog only lists those that were in this document from the start. */
   private articles() {
     const { cat, gone } = this;
-    const all = this.list(cat.get(N('Threads')));
-    for (const thread of all) {
-      const beads = new Set<PDFObject>();
-      let bead = this.dict(thread)?.get(N('F'));
-      while (bead && !beads.has(bead)) {
-        beads.add(bead);
-        bead = this.dict(bead)?.get(N('N'));
+    const seen = new Set<PDFObject>();
+    for (const lost of [...gone]) {
+      // Every part of an article leads to the next one, and the last one to the first.
+      let part: Value = lost;
+      while (part && !seen.has(part) && this.dict(part)?.has(N('N'))) {
+        seen.add(part);
+        gone.add(part);
+        const thread = this.dict(part)!.get(N('T'));
+        if (thread) gone.add(thread);
+        part = this.dict(part)!.get(N('N'));
       }
-      if ([...beads].some((b) => gone.has(b))) for (const v of [thread, ...beads]) gone.add(v);
     }
-    this.setList(cat, 'Threads', all, all.filter((t) => !gone.has(t)));
+    const all = this.list(cat.get(N('Threads')));
+    this.setList(cat, 'Threads', all, all.filter((t) => !gone.has(t) && !gone.has(this.dict(t)?.get(N('F')) as PDFObject)));
     for (const { node } of this.pages) {
       const on = this.list(node.get(N('B')));
       this.setList(node, 'B', on, on.filter((b) => !gone.has(b)));
     }
   }
 
-  private attached(d: PDFDict | undefined, to: Set<PDFObject>) {
-    for (const v of [d?.get(N('FS')), ...this.list(d?.get(N('AF')))]) if (v) to.add(v);
-  }
-
-  /** The document can have a list of all files in it, also of those that were attached to a missing page. */
-  private attachments() {
-    const { files, gone, names } = this;
-    for (const v of gone) this.attached(this.dict(v), files.gone);
-    for (const d of [this.cat, ...this.pages.map((p) => p.node), ...[...this.shown].filter((v) => !gone.has(v)).map(this.dict)]) this.attached(d, files.kept);
-    this.prune(names, 'EmbeddedFiles', 'Names', (v) => files.gone.has(v) && !files.kept.has(v));
+  /**
+   * The document can list files, videos, sounds and icons by name, for scripts or for the user to open. What only something
+   * that goes leads to is taken off these lists. What nothing leads to stays, because it is there for its own sake.
+   */
+  private named() {
+    const { ctx, dict, dropped, gone, names } = this;
+    const lists = ['AP', 'Renditions', 'EmbeddedFiles'].filter((key) => names?.has(N(key)));
+    if (!lists.length) return;
+    const trees = new Set<Value>(lists.map((key) => names!.get(N(key)))); // to be listed is not to be used
+    /** Everything that some things lead to, except through where it has to stop. */
+    const reach = (from: Value[], stop: (v: PDFObject) => boolean) => {
+      const found = new Set<PDFObject>();
+      const todo = [...from];
+      while (todo.length) {
+        const v = todo.pop();
+        if (!v || v instanceof PDFNumber || v instanceof PDFName || found.has(v) || stop(v)) continue;
+        found.add(v);
+        const o = this.look(v);
+        const inside = o !== v ? [o] : o instanceof PDFArray ? o.asArray() : o instanceof PDFDict ? o.values() : o instanceof PDFStream ? o.dict.values() : refsIn(o);
+        for (const x of inside) todo.push(x);
+      }
+      return found;
+    };
+    const kept = reach(Object.values(ctx.trailerInfo), (v) => gone.has(v) || trees.has(v));
+    const lost = reach([...gone, ...dropped], (v) => kept.has(v));
+    for (const key of lists) {
+      this.prune(names, key, 'Names', (v) => {
+        // The list can describe the same video or file anew.
+        const file = dict(dict(v)?.get(N('C')))?.get(N('D')) ?? v;
+        return [v, file, ...(dict(dict(file)?.get(N('EF')))?.values() ?? [])].some((x) => lost.has(x));
+      });
+    }
   }
 
   /**
    * What other apps keep in the file for themselves: a copy of the whole document (/PieceInfo), who gets which page of a
-   * mass mailing (/DPart), the addresses of web pages that became pages, or a picture of a page.
+   * mass mailing (/DPart), the addresses of web pages that became pages, or a picture of a page. Old files can also have
+   * the pages as a slideshow (/AlternatePresentations).
    */
   private appData() {
     const { cat, ctx } = this;
     for (const d of [cat, ...this.pages.map((p) => p.node)]) for (const key of ['PieceInfo', 'DPartRoot', 'DPart', 'SpiderInfo']) d.delete(N(key));
-    for (const key of ['IDS', 'URLS']) this.names?.delete(N(key));
+    for (const key of ['IDS', 'URLS', 'AlternatePresentations']) this.names?.delete(N(key));
     const at = cat.get(N('Metadata'));
     const bytes = contentOf(this.look(at));
     if (!bytes) return;

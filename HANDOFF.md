@@ -13,30 +13,31 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-27 by Claude.
 
-- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus three fixes
-  from 2026-12-27, all merged at the owner's request. Typecheck, all 469 tests and the build pass.
+- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus seven changes
+  from 2026-12-27, all merged at the owner's request. Typecheck, all 679 tests and the build pass.
   - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
     from another app. The pages stay text and the comments are really gone.
   - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
     after Extract, Split, Delete and Replace, and when a page was redacted.
+  - [PR #9](https://github.com/thedanielbolu/inkpad/pull/9) adds to PR #8: videos, sounds, icons and attached files leave
+    with their page too if the document also lists them by name, or if a button on another page plays them.
   - [PR #6](https://github.com/thedanielbolu/inkpad/pull/6) keeps the signature when a signed PDF is saved again without
     a change.
-- `fix/saving-loses-nothing` fixes three ways in which saving made a PDF worse: with pages that inherit from the page
-  tree, with a form field that can't be drawn, and in Reduce File Size.
-  [PR #10](https://github.com/thedanielbolu/inkpad/pull/10) is open and ready to merge when the owner decides. Typecheck,
-  all 523 tests and the build pass.
-- [PR #9](https://github.com/thedanielbolu/inkpad/pull/9), videos and sounds of missing pages, is open too. The copy of
-  this note on `fix/media-of-missing-pages` describes it.
-- [PR #5](https://github.com/thedanielbolu/inkpad/pull/5), touch support for iPad, is open. The copy of this note on
-  `feature/ipad-touch` describes it. It conflicts with `main`, only in this note. Both merged in a scratch copy pass
-  typecheck and all 584 tests.
-- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
-  (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #6. The log entry about that is on `docs/site-update`.
-- Both Mac downloads are linked from the start screen and the README. They don't have the fixes yet.
+  - [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) adds touch and stylus support for iPad, for both looks. It is
+    the first step towards an iPad app. It was tried in Safari on Apple's iPad simulator, and everything found there is
+    fixed and checked again.
+  - [PR #11](https://github.com/thedanielbolu/inkpad/pull/11) keeps links between pages working when these are inserted,
+    duplicated or combined.
+  - [PR #10](https://github.com/thedanielbolu/inkpad/pull/10) fixes three ways in which saving made a PDF worse: with pages
+    that inherit from the page tree, with a form field that can't be drawn, and in Reduce File Size.
+- The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was last updated from `main`
+  (`6c97b80`) on 2026-12-27 and has PR #5 to PR #9.
+- Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
+- The owner's Mac runs a local build with PR #5 to PR #9. It says 0.4.0, build 0.4.0.1227, and isn't published.
 
 ## Working on now
 
@@ -47,30 +48,47 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. PR #5, PR #9 and PR #10 wait for the owner's decision. Any order works. Only this note conflicts: keep the log entries
-   of all branches. PR #10 took three entries out of Known problems and added two.
-2. Publish a Mac release with PR #6, PR #7 and PR #8 soon. Mac 0.4.0 still leaves data of missing pages in files, and
-   breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems. The
-   website needs PR #6 too. Ask the owner before running `pages.yml` from `main`.
+1. The website has PR #5 to PR #9 and needs an update for PR #10 and PR #11. Ask the owner before running `pages.yml` from
+   `main`.
+2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
+   signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
+   tell users. See Known problems.
 3. Take removed comments off the screen as well. See Known problems.
-4. Fix the smaller problems that turned up on the way: links inside an inserted PDF (`fix/links-on-inserted-pages` does
-   that), values that flattening loses, and unreadable objects on inserted pages. See Known problems.
-5. Set up a Developer ID Application certificate with its private key and a `notarytool`
+4. Two small changes make copied pages complete, now that PR #10 and PR #11 are both in. Call `detachPages(src)` before
+   `copyPages` in `mergeFiles()`, for pages that inherit some of their fonts. And in `copy()` of `src/core/copypages.ts`, use
+   `replaceRefs()` from `src/core/garbage.ts` for objects that pdf-lib can't read. Without that, a page can lose a font or
+   an image. See Known problems.
+5. Keep the values that flattening a form can lose. See Known problems.
+6. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
+7. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
+   now, so that takes nothing but its address.
+8. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+   needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
+   and printing need native code, behind `src/core/platform.ts`.
+9. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-6. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+10. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-7. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+11. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
 
 ## Not tested
 
+- Touch on a real iPad or iPhone, including Apple Pencil, resting a palm and Scribble. OCR in WebKit.
+- The iPad fixes on a real device. They were checked in the simulator (iPad Air 11-inch, iOS 27.3), which has no
+  Apple Pencil, printer or AirDrop. How a Pencil's pressure looks was only calculated.
+- A fast mouse on Windows. The jagged pen lines and their fix are calculated from how Windows reports positions.
 - A signed and notarized build, opening a fresh browser download in Finder on a clean Mac,
   physical phone testing, a real printer, Windows and Linux.
 - Removing comments that Acrobat wrote. Tested with comments from Preview's PDF engine, and with a script that adds
   comments to a tagged PDF the way the PDF standard describes.
 - Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
   what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
+- Links in PDFs that Word, InDesign, LibreOffice or LaTeX wrote, and clicking them in Acrobat. Tested with files from
+  Chromium and Apple's Quartz, and with one from a script that writes links the way LaTeX does.
+- PDFs with videos or sounds that Acrobat, InDesign or PowerPoint wrote. Tested with files made the way the PDF standard
+  describes.
 - Nested page trees with entries, fields without a box and objects that pdf-lib can't read, as other apps write them.
   Tested with files made by a script, most of them from PDFs that come with macOS.
 - PDFs signed with Acrobat or another app. Saving was tested with files signed by InkPad, and by a script for the
@@ -88,18 +106,25 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   can keep a draft for the same file at a time.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
-- **Files made with 0.4.0** by extracting, splitting or deleting pages still have data of the missing pages in them,
-  although no viewer shows it. In some PDFs that also goes for images and field values of redacted pages. PR #8 only
-  changes how new files are made. Make those again from the original. If there is none, open the file with PR #8 and save
-  it with Remove Hidden Information.
-- **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author, and
-  form fields that are on no page.
-- **Links inside an inserted PDF** don't work after saving. pdf-lib copies the page they lead to a second time.
+- **Files made with Mac 0.4.0**, or on the website before 2026-12-27, by extracting, splitting or deleting pages still have
+  data of the missing pages in them, although no viewer shows it. In some PDFs that also goes for images and field values
+  of redacted pages. On the website, videos, sounds, icons and attached files of missing pages could stay until the update
+  with PR #9, late that day. PR #8 and PR #9 only change how new files are made. Make those again from the original. If
+  there is none, open the file on the website and save it with Remove Hidden Information.
+- **Taking pages out** keeps what isn't about a page: files attached to the document as a whole, its title and author,
+  form fields that are on no page, and videos, sounds and icons that only a script uses. A button or script that stays
+  can still name something on a missing page, such as a form field.
+- **Links in files made before PR #11** by inserting, duplicating or combining pages stay broken. Make those again.
+- **Clicking links** works in InkPad only if the PDF has a form. Other viewers follow them in any file.
+- **Hidden layers** show on inserted, duplicated and combined pages once the file is saved. An inserted page still hides
+  them on screen until then, so nobody notices. The export doesn't add the layers of copied pages to the document's list.
+- **Alternative texts of an inserted page** are those of a page of the open document, if that is an accessible PDF. The
+  page keeps a number that only has a meaning in the tags of the document it comes from.
+- **Inserted and combined pages** lose a font or an image if only an object leads to it that pdf-lib can't read. That object
+  is copied with the numbers of its old document. Combining files also loses fonts that a page gets from a node above it
+  although it has a list of its own. Both are rare. Next up says how to fix them.
 - **Flattening a form** loses a value without a warning if it isn't drawn yet and has letters that pdf-lib's fonts don't
   have, such as Greek or Japanese ones. Saving without flattening keeps it.
-- **Inserting pages** loses what only an object leads to that pdf-lib can't read, such as a font. The object is copied with
-  the numbers of its old document. Once PR #10 and `src/core/copypages.ts` from `fix/links-on-inserted-pages` are both in,
-  `replaceRefs()` in `src/core/garbage.ts` can put the new numbers in while copying.
 - **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
   that file is opened again.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
@@ -107,6 +132,10 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   breaks any signature already in it. So does saving after a change. The old signature field then stays in the file,
   unless its page was deleted. InkPad and pdf.js no longer list it when that file is opened later, but other readers may
   show a broken signature.
+- **An iPad page without https**, such as a dev server over Wi-Fi, has no share window. Saving falls back to a download
+  there, and InkPad never counts it as saved.
+- **Copy in the iPad's share window** counts as saved too, and Print probably does, because Safari doesn't say what
+  was chosen. The iPad app can do better.
 - **Printing** sends page images, not sharp text.
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
@@ -116,12 +145,21 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 - The name is InkPad by Nidelabs, app id `com.nidelabs.inkpad`. A web search found no registered "InkPad"
   trademark, but other apps use the name. A proper trademark search is still needed before selling it.
+- The iPad app will wrap this web build. It won't be a separate Swift app. iPad comes first, then iPhone.
+- `src/ui/touch.ts` decides what a finger means before the viewer sees it. The mouse path stays as it was.
+- On an iPad or iPhone, files are saved through the share window. Safari never says whether a download was accepted, so
+  a download there must not count as saved. The odd things Safari does are explained where the code deals with them:
+  `platform.ts` (downloads, fonts), `touch.ts` (keyboard) and `print.ts`.
 - Mercury applies to the Mac app only. The web build keeps its own look for now. Open `/?ui=mercury` on
   the dev server to preview the Mac look.
 - Features live in `src/features/<id>/` and don't edit each other. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - When a page leaves the file, bookmarks and links to it go too, and bookmarks below one move up. The other pages keep the
-  label they had. A tag that spans pages keeps its place, but not its words. Files that keep all pages are written as
-  before.
+  label they had. A tag that spans pages keeps its place, but not its words. A video, sound, icon or attached file goes
+  with the last page that uses it. If nothing uses it, it stays, because a script can. A button that did something on a
+  missing page still does the rest. Files that keep all pages are written as before.
+- Links on a copied page lead to the copies that were made along with it, so a duplicated chapter is complete in itself.
+  If there is no such copy, they lead to the original. They name their page themselves. The names of places in an inserted
+  PDF don't come along, because the open document can use the same ones.
 - A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
   doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
@@ -131,6 +169,87 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Merged with PR #5, PR #9 and PR #11
+
+- Merged `main` into the branch after PR #11 went in, because the owner wants PR #10 merged too. Only this note conflicted.
+  It describes `main` with PR #10 already. The code is that of `main` plus the changes of PR #10, line for line.
+- On the merged code: typecheck, 679/679 tests and the build. Also the checks in the Mac app that are listed under “Three
+  ways in which saving made a PDF worse”, with the same results. Not repeated: the comparison of 330 files.
+- Left: the website, a Mac release, and what Next up says. No deployment, no version change.
+
+### 2026-12-27 · Claude · `docs/site-update-2` · Website updated with PR #5, PR #6 and PR #9
+
+- At the owner's request, [deployed `main`](https://github.com/thedanielbolu/inkpad/actions/runs/52219246656) (`6c97b80`) to
+  GitHub Pages with `pages.yml`. The page, the script, the styles and the manifest are byte for byte the local build.
+- On the live site, in a browser with an empty profile: a signed PDF kept the same bytes when it was saved without a
+  change and after an undone one. A video and an attached file of page 1 were gone from an extract of page 3, and a file
+  of the whole document stayed. With simulated touch, the touch layout came on and two fingers zoomed. The checks for
+  PR #7 and PR #8 passed again.
+- The session that made PR #6 checked signatures there too, in Chromium. It signed a PDF on the site and saved it in place,
+  as a copy and as a download, and again after an undone change. All files have the same bytes, and OpenSSL finds the
+  signature valid. After a change that stays, the Signatures panel says that no signature counts any more.
+- Not checked on the live site: a real iPad, Safari, and PDFs signed with other apps.
+- For scripted checks with simulated touch: load a page before switching touch on, and use one window at a time. Windows
+  that cover each other get no frames.
+- Left: a Mac release. Only this note changed. No version change.
+
+### 2026-12-27 · Claude · `fix/links-on-inserted-pages` · Merged with PR #9
+
+- Merged `main` into the branch after PR #9 went in. Only this note conflicted. I took out of it what this branch fixes.
+- Took the `own` parameter out of `src/core/leftovers.ts`. It had no effect any more, because `copyPages` gives links on
+  inserted pages their page.
+- On `77f5dd2`: typecheck, 625/625 tests and the build, and all the checks from the entry below again, with the same
+  results. Merged with PR #10 in a scratch copy: typecheck and 679/679 tests.
+- Also looked at a PDF with a hidden layer in the Mac app. See Known problems. It isn't fixed here.
+- Left: the owner's decision, a release, and what Next up and Not tested say. No merge, no deployment, no version change.
+
+### 2026-12-27 · Claude · `fix/links-on-inserted-pages` · Links on inserted, duplicated and combined pages
+
+- After saving, links between the pages of an inserted PDF led to page 1 or nowhere. So did links on duplicated pages, and
+  those in files that Combine Files made as a new document. pdf-lib copied the page that a link leads to a second time,
+  outside the page tree, and left the names of places behind. [copypages.ts](src/core/copypages.ts) copies pages now.
+  Links lead to the pages that are in the file, and no page is in it twice.
+- Fixed on the way: a button that resets or hides fields kept values from missing pages in the file, also when nothing was
+  inserted. Such a field goes with its last box now. An article that runs through a missing page goes as a whole on
+  inserted pages too.
+- Added 21 tests, 19 of them in [copypages.test.ts](tests/copypages.test.ts). They run the real commands, the export and
+  pdf.js. 18 fail without the fix, the others guard what must not change. In [leftovers.test.ts](tests/leftovers.test.ts)
+  I changed what it said about links on inserted pages. I also broke 52 parts of the fix one at a time, and a test failed
+  each time.
+- On `8cbd164`: typecheck, 605/605 tests and the build. Also 446 files, made from 166 PDFs by inserting all or some of
+  their pages and by duplicating some. All 9,796 links lead to the right place in pdf.js, and PDFKit agrees for the 5,940
+  on copied pages. With the code before, 4,432 did. Every page draws and says the same as its source. 24 of the PDFs were
+  made for this by Chromium, Quartz, PDFKit and a script, some of them rewritten by qpdf. The other 142 come with macOS
+  and apps, and none of those has links between pages. The scripts are not in this repository.
+- Also on `8cbd164`, in the Mac app from source through its menus, with a script answering the file dialogs: insert,
+  delete, duplicate, extract, redact on an inserted page, combine into a new document, extract from a form with a Reset
+  button, and click links after opening a saved file again. Checked with PDFKit, `qpdf --check` and a search for the form
+  values. As a control, the same with the code of `main` before PR #5 and PR #6: most links were broken.
+- Merged with PR #9 and PR #10 in a scratch copy: typecheck and 679/679 tests.
+- Left: the owner's decision, a release, and what Next up and Not tested say. No merge, no deployment, no version change.
+
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · New Mac app on the owner's Mac
+
+- At the owner's request, built the Apple silicon app from the code of this branch, which has PR #5 to PR #9, and
+  installed it on the owner's Mac in place of build 0.4.0.1226. On this branch I changed only this note.
+- Used the same two settings on the command line as on 2026-12-26: an ad-hoc signature and a build number of its own,
+  0.4.0.1227.
+- On the same code before building: typecheck, 604/604 tests and the build.
+- Checked in the packaged app: the start screen in light and dark. A text box, a highlight and a turned page after saving
+  and reopening. A signed PDF kept the same bytes when it was saved without a change, and after a change was undone.
+  Extracted, redacted and deleted pages of PDFs with shared pictures, a form, tags and videos, and searched the files.
+  Remove Hidden Information on a PDF with comments that InkPad didn't make. The installed copy starts normally and opens
+  a PDF the way Finder does.
+- Not checked: the Intel app, or a downloaded copy under quarantine.
+- Left: the website, which needs the owner's decision, and a Mac release.
+
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · Merged with PR #5, then into `main`
+
+- The owner asked to merge PR #5 and PR #9. After PR #5 was in, I merged `main` into this branch. Only this note
+  conflicted. It describes `main` with PR #9 already.
+- On the merged code: typecheck, 604/604 tests and the build, and the checks in the Mac app from the entry below again.
+- Left: the website, a Mac release, and what Not tested says. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Three ways in which saving made a PDF worse
 
@@ -159,6 +278,41 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
 - Merged with all other open branches in a scratch copy: typecheck and 672/672 tests.
 - Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
+### 2026-12-27 · Claude · `fix/media-of-missing-pages` · Videos, sounds and files leave with their page
+
+- PR #8 still left videos, sounds, icons and attached files of a missing page in the file in some cases: if the document
+  also lists them by name, or if a button, link or bookmark that stays plays them. Now they go from those lists, unless a
+  page that stays uses them too. An action goes if it plays or hides something on a missing page, or jumps there. What
+  comes after it still happens. Before, that was lost after a jump.
+- Remove Hidden Information takes those lists out together with the scripts, because only scripts can use them. Before, a
+  video stayed in the file although its place on the page was removed.
+- Old PDFs can have all their pages a second time as a slideshow. It goes when a page is missing.
+- The change is in `src/core/leftovers.ts`, and one line of `sanitize.ts`. Added 20 tests in
+  [leftovers-media.test.ts](tests/leftovers-media.test.ts). They run the real export and pdf.js, and 19 fail on `main`. I
+  also broke 46 parts of it one at a time, and a test failed each time.
+- On `cf06fd3`: typecheck, 489/489 tests and the build. 544 exports from 136 PDFs that come with macOS are byte for byte
+  the same as with `main`. None of those PDFs has a video, a sound or an attached file. The scripts are not in this
+  repository.
+- Also on `cf06fd3`, in the Mac app from source through its menus, with a PDF that has all of the above: extract, split,
+  delete and save, a redacted page, and Remove Hidden Information. Checked the files with a search through all their
+  content, `qpdf --check` and PDFKit.
+- Merged with PR #5, `fix/links-on-inserted-pages` and `fix/saving-loses-nothing` in a scratch copy: typecheck and
+  675/675 tests. The links branch changes other places of `leftovers.ts`, so that file merges without a conflict.
+- Left: the owner's decision, a release, and what Not tested says. No merge, no deployment, no version change.
+
+### 2026-12-27 · Claude · `feature/ipad-touch` · Merged `main` with PR #6, PR #7 and PR #8
+
+- Merged `main` into the branch twice, after PR #7 and PR #8 and again after PR #6. Only this note conflicted. Took out of
+  it what those three fixed, and copied the entry about the website from `docs/site-update`, which wasn't in `main` yet.
+- On the final code: typecheck, 584/584 tests and the build. Also the touch checks in Chromium at two sizes, 48 in the web
+  look at 820 × 1180 and 48 in the Mac look at 1180 × 820, and the 21 mouse checks in each look.
+- The Mac was busy with other test runs, so a few touch checks failed at first, on time limits and missed gestures. The
+  same happened to four tests on the first of the two merges. All of them passed when I repeated them.
+- Before that, in the Mac app from source with the same source code as now, and on the live site: extracted, redacted and
+  deleted pages and searched the files. Nothing was left except the videos described under Known problems.
+- Not repeated: the four other screen sizes, and Safari in the iPad simulator.
+- Left: the owner's decision about PR #5. No deployment, no version change.
+
 ### 2026-12-27 · Claude · `fix/keep-signature-on-save` · Merged with PR #7 and PR #8, then into `main`
 
 - Merged `main` into the branch after PR #7 and PR #8 went in. Only this note conflicted. It still called both of them
@@ -173,6 +327,20 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   Not repeated in a browser.
 - After that, the owner asked to merge PR #6 into `main`. This note already describes `main` with it.
 - Left: the website and a Mac release. No deployment, no version change.
+
+### 2026-12-27 · Claude · `docs/site-update` · PR #7 and PR #8 merged, website updated
+
+- At the owner's request, merged PR #7, pointed PR #8 to `main` and merged it too. `main` has the same content as
+  `2350d1f`. On that I had run typecheck and 450/450 tests, and tried extracting, deleting and redacting in the Mac app
+  from source.
+- At the owner's request, [deployed `main`](https://github.com/thedanielbolu/inkpad/actions/runs/52126744092) to GitHub Pages
+  with `pages.yml`. The live app is byte for byte the local build of `c47cf4c`.
+- On the live site, 15 runs with an empty browser profile: extracting a page, redacting a picture and removing a comment of
+  another app left nothing behind in the files.
+- For scripted checks: a window without animation frames, such as a hidden one, doesn't draw pages. Saving a redacted page
+  then waits until the window is visible again. It was like that before. Off-screen rendering avoids it. The scripts are
+  not in this repository.
+- Left: the conflicts in PR #5 and PR #6, and a Mac release. Only this note changed. No version change.
 
 ### 2026-12-27 · Claude · `fix/removed-pages-leave-file` · Missing pages leave the file
 
@@ -215,6 +383,20 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
 - Merged with both open pull requests in a scratch copy: typecheck and 530/530 tests.
 - Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
+### 2026-12-26 · Claude · `feature/ipad-touch` · Mac app built from both open pull requests
+
+- Built the Apple silicon app from this branch and `fix/keep-signature-on-save` ([PR #6](https://github.com/thedanielbolu/inkpad/pull/6))
+  together, in a copy outside the project, and installed it on the owner's Mac at their request. Nothing was merged and
+  no code changed.
+- Two settings were given on the command line only: an ad-hoc signature (`-c.mac.identity=-`) and a build number of its
+  own (`-c.buildVersion=0.4.0.1226`), so it can be told apart from the published 0.4.0.
+- Checked in the packaged app: the start screen in light and dark. A text box, a highlight and a turned page were there
+  after saving and reopening. A signed PDF kept the same bytes when it was saved without a change, and after a change
+  was undone. The installed copy starts normally and opens a PDF the way Finder does.
+- On this branch I also ran typecheck, all 491 tests and the build again. They pass.
+- Not checked: the Intel app, or a downloaded copy under quarantine.
+- Left: a new version number and a signed release once both pull requests are merged.
+
 ### 2026-12-26 · Claude · `fix/keep-signature-on-save` · Signed PDFs keep their signature
 
 - Every save built the file anew, which broke its signatures. A signed PDF, signed here or only opened, is now saved
@@ -233,6 +415,69 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   scripts are not in this repository.
 - Merged with `feature/ipad-touch` in a scratch copy: typecheck and 506/506 tests.
 - Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
+
+### 2026-12-26 · Claude · `feature/ipad-touch` · iPad problems fixed and checked in the simulator
+
+- Fixed everything the entry below found, and what turned up on the way: after a download Safari loaded no more fonts,
+  so PDFs opened later stayed blank and printing hung. Print options cleared the pages. A tap beside a dialog pressed
+  what was underneath. Text typed past the edge of a page moved its contents, in 0.4.0 and on the Mac as well.
+- Saving on an iPad now uses the share window (Save to Files), which can also replace the file that was opened. A
+  download that was turned down still counted as saved.
+- Two rounds of independent review found eight more problems, all confirmed by running code and fixed.
+- Checked in Safari in the simulator, by touch: saving, splitting, printing, the keyboard with the iPad upright and
+  turned, switching apps and tabs, the pen, signing by hand and with a certificate, Organize, Compare, dark mode, the
+  Mercury look, and InkPad opened from the Home Screen. What the review fixes touched was checked there again.
+- Also ran on the final code: typecheck, all 491 tests, the build, the touch checks in Chromium at six sizes, the
+  mouse checks in both looks, pictures compared with 0.4.0, the WebKit checks (in the simulator, since WebKit draws
+  nothing while the Mac is locked), the Mac app from source, and 27,000 random steps.
+- Left: see Next up and Not tested.
+
+### 2026-12-25 · Claude · `feature/ipad-touch` · Tested in the iPad simulator, fixes still to do
+
+- Ran the build of this branch in Safari on the iPad simulator, in portrait and the web look. No code changed, so I
+  didn't run typecheck, the tests or the build again.
+- Worked: opening from Files, scrolling, pinching, highlighting, touch and hold on text and on items, typing in a form
+  field, Add text with Bold, drawing, placing, moving and resizing a signature, moving pages in Organize, and
+  two-finger scrolling with the pen.
+- Didn't work: saving, pen curves and the keyboard in some cases. Details and what I tried are in Known problems.
+- Left: the fixes, their tests, and the simulator checks listed under Not tested. Stopped at a usage limit.
+
+### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support ready for review
+
+- Opened [PR #5](https://github.com/thedanielbolu/inkpad/pull/5). This entry replaces what the one below says is left.
+- The touch half of the second review had finished after all. Fixed its six problems: two-finger scrolling and zooming
+  in Compare, selected highlights that blocked scrolling, short texts under a handle, and pages in Organize
+  that stayed selected although nobody chose them.
+- A third review covered only what was written after that. Fixed the five problems it confirmed, among them Fit Page
+  flickering between two zooms where scroll bars take up room, which was never released. Two more were
+  ruled out by measuring in both browser engines. The six flagged random cases were wrong expectations in the test.
+- In the web look, Compare hides the list of all tools on touch screens, where it left too little room. That list
+  now shows names in narrow windows and scrolls.
+- On `6dac5d5`: typecheck, 457/457 tests and the build. 45 checks with real touch and stylus events in Chromium at
+  1180×820, 744×1133 and 375×820 in the Mac look, and 820×1180, 590×820 and 375×820 in the web look. 19 mouse
+  checks in both looks, screenshots against 0.4.0, Safari's engine on a Mac, and the Mac app from source: turning
+  pages at 46 scroll positions, saving and reopening. The page tracking had 51,000 random steps on `55d221f`,
+  and that code hasn't changed since.
+- Left: the owner's decision on PR #5, and everything under "Not tested". No merge and no deployment.
+
+### 2026-12-24 · Claude · `feature/ipad-touch` · Touch support for iPad, paused
+
+- Merged PR #4 at the owner's request. Paused this branch at `e8b355f` so the owner can make room for Xcode.
+- One finger scrolls or uses the tool, two fingers scroll and zoom, and a stylus draws. Touch and hold opens
+  menus, and a bar beside the selection has the common actions. Layouts go down to phone width. The touch
+  model is in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Fixed on every platform: after pages were moved, 0.4.0 showed the wrong page number and lost the reader's place.
+- A review of the first version found 13 problems, all fixed. A second one, of `b40f375`, was stopped. Its half on
+  page position reported four problems, fixed but not checked by anyone else. Its half on touch is missing.
+- On `e8b355f`: `npm run typecheck`, `npm test` (434/434) and `vite build`. Also 68,000 random steps through the
+  page tracking. No wrong page was turned and no current page was out of sight. Six flagged cases are still to be
+  looked at: five where the view left the top after a resize, one with no current page after several undos.
+- On earlier commits of this branch, `b40f375` to `73cb5cf`: 42 checks with real touch and stylus events in
+  Chromium at six sizes, 19 with a mouse, screenshots against 0.4.0, Safari's engine on a Mac, and the Mac app
+  run from source. Failures were fixed, or were the test's own, and passed when run again. The scripts are not
+  in this repository.
+- Left: the six flagged cases, a review of the touch code, all of those checks again on the final code, and the
+  pull request.
 
 ### 2026-12-21 · Astra · `feature/round-three` · Public site and Mac downloads
 
