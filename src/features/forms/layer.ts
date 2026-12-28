@@ -168,6 +168,12 @@ export class FormsController {
     }
   }
 
+  /** Sticky notes and the like keep their last picture after they were taken off the page: hide it then. */
+  showCanvasHosts(root: ParentNode | undefined = this.app.viewer?.pagesEl) {
+    const removed = this.app.removedAnnotations;
+    for (const el of root?.querySelectorAll<HTMLElement>('.forms-canvas-host') ?? []) el.hidden = !!removed?.(el.dataset.subtype!);
+  }
+
   private state(el: HTMLElement, key: string): LayerState {
     let st = this.states.get(el);
     if (!st || st.key !== key) {
@@ -279,6 +285,7 @@ export class FormsController {
     if (token !== st.token) return;
     // Also covers widgets pdf.js did not render: their canvases would stay in the map.
     if (addCanvasHosts(div, all, pdfPage.view)) {
+      this.showCanvasHosts(div);
       try {
         layer.refreshCanvases();
       } catch (err) {
@@ -568,10 +575,12 @@ export function canvasHostBoxes(all: any[], view: number[], present: Set<string>
 /** Add display-only host sections for own-canvas annotations (below the widgets, never take the pointer). */
 function addCanvasHosts(div: HTMLElement, all: any[], view: number[]): number {
   const present = new Set(Array.from(div.querySelectorAll('[data-annotation-id]'), (e) => e.getAttribute('data-annotation-id') || ''));
+  const subtypes = new Map(all.map((a) => [String(a.id), a.subtype]));
   const hosts = canvasHostBoxes(all, view, present).map((b) =>
     h('section', {
       class: `forms-canvas-host${b.noRotate ? ' norotate' : ''}`,
       'data-annotation-id': b.id,
+      'data-subtype': subtypes.get(b.id),
       'aria-hidden': 'true',
       style: `left:${b.left}%;top:${b.top}%;width:${b.width}%;height:${b.height}%;z-index:0;pointer-events:none`,
     }),

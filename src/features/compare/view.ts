@@ -143,6 +143,16 @@ export class CompareView {
     this.app.store.on('doc', () => {
       if (this.active) this.close();
     });
+    // The pages of the open document look different now, but their text is the same.
+    this.app.on('annotations', () => {
+      if (!this.zoomable) return;
+      this.visual = null;
+      this.relayout();
+      if (this.mode !== 'visual') return;
+      this.gen++;
+      this.sel = -1;
+      void this.run();
+    });
   }
 
   get active() {
@@ -534,7 +544,7 @@ export class CompareView {
         const p = row[s];
         if (!p) continue;
         const c = h('canvas', { class: 'compare-canvas', 'aria-hidden': 'true' });
-        const ok = await renderPage(p, c, px, ctl.signal);
+        const ok = await renderPage(this.app, p, c, px, ctl.signal);
         if (lg !== this.layoutGen) return;
         if (!ok) {
           st.canvas = 'none';
@@ -751,8 +761,8 @@ export class CompareView {
         const da = dispSize(pa);
         const db = dispSize(pb);
         const sc = Math.min(1.5, ANALYSIS_PX / Math.max(da.w, da.h, db.w, db.h));
-        if (!(await renderPage(pa, ca, sc)) || gen !== this.gen || prog.cancelled ||
-            !(await renderPage(pb, cb, sc)) || gen !== this.gen || prog.cancelled) break;
+        if (!(await renderPage(this.app, pa, ca, sc)) || gen !== this.gen || prog.cancelled ||
+            !(await renderPage(this.app, pb, cb, sc)) || gen !== this.gen || prog.cancelled) break;
         const diff = diffPixels(read(ca), read(cb));
         const regions = regionsFromMask(diff).map((q) => ({ x: q.x / sc, y: q.y / sc, w: q.w / sc, h: q.h / sc }));
         pages.push({ regions, only: null, sizeDiffers: Math.abs(da.w - db.w) > 1 || Math.abs(da.h - db.h) > 1 });

@@ -3,7 +3,7 @@
  * user's page rotation) or a file loaded only for the comparison (never added to the document).
  */
 import type { App } from '../../core/app';
-import { getPdfPage, getPdfTextItems, pdfjs } from '../../core/pdf';
+import { getPdfPage, getPdfTextItems, pdfjs, withoutAnnotations } from '../../core/pdf';
 import type { Rect, Rot, Source, TextItem } from '../../core/types';
 
 export interface PageRef {
@@ -73,16 +73,18 @@ export async function pageText(app: App, p: PageRef): Promise<TextItem[]> {
 }
 
 /**
- * Render a page (user rotation included) into `canvas` at `scale` device pixels per point.
- * Resolves false when cancelled.
+ * Render a page (user rotation included) into `canvas` at `scale` device pixels per point. Annotations that were
+ * taken off the open document are only left out there, not in the other file. Resolves false when cancelled.
  */
-export async function renderPage(p: PageRef, canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal): Promise<boolean> {
+export async function renderPage(app: App, p: PageRef, canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal): Promise<boolean> {
   const page = await getPdfPage(p.src, p.index);
+  const leaveOut = p.pageId ? app.removedAnnotations : undefined;
+  const operationsFilter = leaveOut && (await withoutAnnotations(page, leaveOut));
   if (signal?.aborted) return false;
   const viewport = page.getViewport({ scale, rotation: (page.rotate + p.rotate) % 360 });
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
-  const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, background: 'white' } as any);
+  const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, background: 'white', operationsFilter } as any);
   const onAbort = () => task.cancel();
   signal?.addEventListener('abort', onAbort);
   try {

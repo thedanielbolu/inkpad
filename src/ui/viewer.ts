@@ -7,7 +7,7 @@
  */
 import type { App } from '../core/app';
 import { Emitter } from '../core/events';
-import { getPdfPage, pdfjs } from '../core/pdf';
+import { getPdfPage, pdfjs, withoutAnnotations } from '../core/pdf';
 import type { Handle, MenuItem, ObjectType, RenderCtx, ToolEvent } from '../core/registry';
 import { moveObjPoints } from '../core/store';
 import type { Obj, Page, Rect } from '../core/types';
@@ -136,6 +136,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     });
     st.on('selection', () => this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id)));
     app.on('tool', () => this.updateToolClass());
+    app.on('annotations', () => this.rerender());
 
     new ResizeObserver(debounce(() => this.layout(), 60)).observe(this.el);
     this.el.addEventListener('scroll', throttleRaf(() => this.look()), { passive: true });
@@ -420,10 +421,14 @@ export class Viewer extends Emitter<ViewerEvents> {
       canvas.height = Math.max(1, Math.floor(viewport.height));
       let extra: Record<string, any> = {};
       for (const fn of this.app.registry.renderParams) Object.assign(extra, fn(pv) || {});
-      const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, ...extra } as any);
-      const cancel = () => task.cancel();
+      let task: ReturnType<typeof page.render> | undefined;
+      const cancel = () => task?.cancel();
       signal.addEventListener('abort', cancel, { once: true });
       try {
+        const { removedAnnotations } = this.app;
+        if (removedAnnotations) extra.operationsFilter = await withoutAnnotations(page, removedAnnotations);
+        if (stale()) return;
+        task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, ...extra } as any);
         await task.promise;
         if (stale()) {
           canvas.width = canvas.height = 0;
@@ -463,7 +468,11 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   /** Force pages to re-render their canvas (e.g. after form values change). */
   rerender(pageIds?: string[]) {
-    for (const pv of this.views.values()) if (!pageIds || pageIds.includes(pv.id)) pv.renderedScale = 0;
+    for (const pv of this.views.values()) {
+      if (pageIds && !pageIds.includes(pv.id)) continue;
+      pv.renderedScale = 0;
+      pv.renderCtl?.abort(); // what is being drawn right now is out of date as well
+    }
     this.scheduleRender();
   }
 

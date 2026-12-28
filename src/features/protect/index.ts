@@ -14,7 +14,7 @@ import { BrushCleaning, Eraser, Lock, LockOpen, SquareDashed, TextSearch } from 
 import type { App } from '../../core/app';
 import type { Feature } from '../../core/registry';
 import { applyRedactions, installRedaction, markedObjs, MARK_TOOL } from './redact';
-import { announceRemovals, finalizeProtect, openSanitize } from './sanitize';
+import { announceRemovals, finalizeProtect, openSanitize, removedAnnotations } from './sanitize';
 import { openRedactSearch } from './search';
 import { installSecurity, openProtectDialog, protectedOnSave, removePassword } from './security';
 import './style.css';
@@ -38,6 +38,8 @@ const feature: Feature = {
       beforeExport: (opts, a) => announceRemovals(opts, a),
       finalizeDoc: (pdf, opts, a) => finalizeProtect(pdf, opts, a),
     });
+    // The choice is part of the document, so Undo, a restored draft and another file change it as well.
+    for (const event of ['change', 'doc'] as const) app.store.on(event, () => app.setRemovedAnnotations(removedAnnotations(app)));
 
     // ---------------------------------------------------------------- commands (desktop menu ids)
     app.registerCommand({

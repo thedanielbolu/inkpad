@@ -3,7 +3,8 @@
  *
  * The Sanitize command removes comment objects from the document right away (undoable) and stores the
  * chosen options in `extras.protect.sanitize`; every later save then strips document metadata (Info +
- * XMP), attachments, JavaScript and automatic actions, comments and bookmarks in `finalizeDoc`.
+ * XMP), attachments, JavaScript and automatic actions, comments and bookmarks in `finalizeDoc`. While they
+ * are stored, comments that are already in the files don't show on screen either.
  *
  * pdf-lib writes every object it holds, even ones nothing refers to. So the hook also asks the export to clean up
  * after it (core/leftovers.ts). The same clean-up takes care of redacted pages, whose originals are replaced by images.
@@ -216,10 +217,15 @@ const isPageDict = (d: PDFDict) => {
   return t instanceof PDFName && t.toString() === '/Page';
 };
 
+/** Which annotations are gone, by subtype, from the saved file and from the screen. An attached file is a comment too. */
+export function removedAnnotations(app: App) {
+  const s = sanitizeOptions(app);
+  return s?.comments ? isComment : s?.attachments ? isAttachment : undefined;
+}
+
 /** beforeExport hook: say which annotations will be gone, for the self-check and for pages saved as images. */
 export function announceRemovals(opts: ExportOptions, app: App) {
-  const s = sanitizeOptions(app);
-  if (s?.comments || s?.attachments) opts.removedAnnotations = (subtype) => (s.comments && isComment(subtype)) || (s.attachments && isAttachment(subtype));
+  opts.removedAnnotations = removedAnnotations(app) ?? opts.removedAnnotations;
 }
 
 /** finalizeDoc hook (runs last among document hooks). */
@@ -290,7 +296,7 @@ export async function openSanitize(app: App) {
     return h('label', { class: 'protect-check' }, c, h('span', null, h('strong', null, SANITIZE_LABELS[k].label), h('span', { class: 'protect-found' }, note), h('small', { class: 'ui-help' }, SANITIZE_LABELS[k].help)));
   });
   const body = h('div', { class: 'ui-form protect-sanitize' },
-    h('p', { class: 'ui-intro' }, 'Remove information that is not visible on the pages. Comments added since you opened the file are removed now; everything else is stripped each time you save.'),
+    h('p', { class: 'ui-intro' }, 'Remove information that is not visible on the pages. Comments disappear from the pages now; everything you choose is stripped from the file each time you save.'),
     rows,
   );
   const d = app.ui.dialog({

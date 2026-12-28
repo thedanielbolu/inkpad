@@ -168,6 +168,14 @@ export class OrganizeView implements SelectionHost {
       this.anchor = this.focusId = null;
       this.queueRebuild();
     });
+    app.on('annotations', () => {
+      this.thumbs.clear();
+      for (const t of this.tiles.values()) {
+        t.px = 0;
+        t.cancel = undefined;
+        if (t.visible) this.ensureThumb(t);
+      }
+    });
   }
 
   show() {

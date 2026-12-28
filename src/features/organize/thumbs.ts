@@ -85,7 +85,7 @@ export class Thumbs {
       const long = Math.max(job.page.w, job.page.h) || 1;
       const canvas = document.createElement('canvas');
       job.abort = new AbortController();
-      const ok = await renderToCanvas(src, job.page.index, canvas, job.px / long, { signal: job.abort.signal });
+      const ok = await renderToCanvas(src, job.page.index, canvas, job.px / long, { signal: job.abort.signal, leaveOut: this.app.removedAnnotations });
       if (!ok || gen !== this.gen) return;
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.86));
       canvas.width = canvas.height = 0;
@@ -98,12 +98,15 @@ export class Thumbs {
     } catch (err) {
       console.warn('[inkpad] organize: thumbnail failed', err);
     } finally {
-      this.running.delete(job.key);
-      if (gen === this.gen) this.pump();
+      // After clear(), the same page can be running again.
+      if (gen === this.gen) {
+        this.running.delete(job.key);
+        this.pump();
+      }
     }
   }
 
-  /** Forget everything (document closed or replaced). */
+  /** Forget everything (document closed or replaced, or its pages look different). */
   clear() {
     this.gen++;
     for (const j of this.running.values()) j.abort?.abort();

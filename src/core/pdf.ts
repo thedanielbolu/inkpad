@@ -91,7 +91,7 @@ export interface RenderOptions {
  * A filter for the operators of a page that skips what some annotations draw. Ask it about every operator in order,
  * since an annotation's own operators sit between a begin and an end.
  */
-async function withoutAnnotations(page: PDFPageProxy, leaveOut: (subtype: string) => boolean) {
+export async function withoutAnnotations(page: PDFPageProxy, leaveOut: (subtype: string) => boolean) {
   const { beginAnnotation, endAnnotation } = pdfjs.OPS;
   const ids = new Set((await page.getAnnotations()).filter((a) => leaveOut(a.subtype)).map((a) => a.id));
   let skip = false;
@@ -112,12 +112,14 @@ export async function renderToCanvas(src: Source, index: number, canvas: HTMLCan
   const viewport = page.getViewport({ scale });
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
+  const operationsFilter = opts.leaveOut && (await withoutAnnotations(page, opts.leaveOut));
+  if (opts.signal?.aborted) return false;
   const task = page.render({
     canvas,
     viewport,
     annotationMode: opts.annotationMode ?? pdfjs.AnnotationMode.ENABLE,
     background: opts.background ?? 'white',
-    operationsFilter: opts.leaveOut && (await withoutAnnotations(page, opts.leaveOut)),
+    operationsFilter,
   } as any);
   const onAbort = () => task.cancel();
   opts.signal?.addEventListener('abort', onAbort);
