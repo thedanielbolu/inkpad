@@ -28,10 +28,10 @@ Last updated 2026-12-27 by Claude.
     fixed and checked again.
 - `fix/links-on-inserted-pages` keeps links between pages working when these are inserted, duplicated or combined.
   [PR #11](https://github.com/thedanielbolu/inkpad/pull/11) is open and ready to merge when the owner decides. Typecheck,
-  all TESTS_MINE tests and the build pass.
+  all 625 tests and the build pass.
 - [PR #10](https://github.com/thedanielbolu/inkpad/pull/10), which fixes three ways in which saving made a PDF worse, is
-  open too. The copy of this note on `fix/saving-loses-nothing` describes it. Merged with PR #11, typecheck and all
-  TESTS_BOTH tests pass.
+  open too. The copy of this note on `fix/saving-loses-nothing` describes it. Merged with PR #11, typecheck and all 679
+  tests pass.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was updated from `main`
   (`c47cf4c`) on 2026-12-27. So it has PR #7 and PR #8, but not PR #5, PR #6 and PR #9.
 - Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
@@ -60,8 +60,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 5. Once both are in, two small changes make copied pages complete. Call `detachPages(src)` before `copyPages` in
    `mergeFiles()`, for pages that inherit some of their fonts. And in `copy()` of `src/core/copypages.ts`, use
    `replaceRefs()` from `src/core/garbage.ts` for objects that pdf-lib can't read. Without that, a page can lose a font.
-6. Take over the layers and tags of an inserted PDF, so that hidden layers stay hidden and the alternative texts are the
-   right ones. See Known problems.
+6. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
 7. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. Once the public site is updated,
    that takes nothing but its address.
 8. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
@@ -116,8 +115,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   can still name something on a missing page, such as a form field.
 - **Links in files made before PR #11** by inserting, duplicating or combining pages stay broken. Make those again.
 - **Clicking links** works in InkPad only if the PDF has a form. Other viewers follow them in any file.
-- **Hidden layers of an inserted PDF** become visible when the file is saved. InkPad still hides them on screen until then,
-  so nobody notices. The export doesn't take over the other document's list of layers.
+- **Hidden layers** show on inserted, duplicated and combined pages once the file is saved. An inserted page still hides
+  them on screen until then, so nobody notices. The export doesn't add the layers of copied pages to the document's list.
 - **Alternative texts of an inserted page** are those of a page of the open document, if that is an accessible PDF. The
   page keeps a number that only has a meaning in the tags of the document it comes from.
 - **Pages that inherit** fonts, images or their size from the middle of the page tree lose them when the PDF is saved.
@@ -168,6 +167,16 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/links-on-inserted-pages` · Merged with PR #9
+
+- Merged `main` into the branch after PR #9 went in. Only this note conflicted. I took out of it what this branch fixes.
+- Took the `own` parameter out of `src/core/leftovers.ts`. It had no effect any more, because `copyPages` gives links on
+  inserted pages their page.
+- On `77f5dd2`: typecheck, 625/625 tests and the build, and all the checks from the entry below again, with the same
+  results. Merged with PR #10 in a scratch copy: typecheck and 679/679 tests.
+- Also looked at a PDF with a hidden layer in the Mac app. See Known problems. It isn't fixed here.
+- Left: the owner's decision, a release, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/links-on-inserted-pages` · Links on inserted, duplicated and combined pages
 
