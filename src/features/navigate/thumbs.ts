@@ -18,6 +18,7 @@ interface Thumb {
   label: HTMLElement;
   /** `${src}:${index}` the canvas shows, '' when not rendered. */
   drawn: string;
+  /** In view, or close to it. */
   visible: boolean;
 }
 

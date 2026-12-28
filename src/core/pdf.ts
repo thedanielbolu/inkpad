@@ -93,7 +93,10 @@ export interface RenderOptions {
  */
 export async function withoutAnnotations(page: PDFPageProxy, leaveOut: (subtype: string) => boolean) {
   const { beginAnnotation, endAnnotation } = pdfjs.OPS;
-  const ids = new Set((await page.getAnnotations()).filter((a) => leaveOut(a.subtype)).map((a) => a.id));
+  const annotations = await page.getAnnotations();
+  // If the document was closed meanwhile, pdf.js would never say that it is done with drawing.
+  if (page.destroyed) throw new pdfjs.RenderingCancelledException('The document was closed');
+  const ids = new Set(annotations.filter((a) => leaveOut(a.subtype)).map((a) => a.id));
   let skip = false;
   return (i: number, { fnArray, argsArray }: { fnArray: number[]; argsArray: any[] }): boolean => {
     if (fnArray[i] === beginAnnotation) skip = ids.has(argsArray[i][0]);
@@ -112,18 +115,19 @@ export async function renderToCanvas(src: Source, index: number, canvas: HTMLCan
   const viewport = page.getViewport({ scale });
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
-  const operationsFilter = opts.leaveOut && (await withoutAnnotations(page, opts.leaveOut));
-  if (opts.signal?.aborted) return false;
-  const task = page.render({
-    canvas,
-    viewport,
-    annotationMode: opts.annotationMode ?? pdfjs.AnnotationMode.ENABLE,
-    background: opts.background ?? 'white',
-    operationsFilter,
-  } as any);
-  const onAbort = () => task.cancel();
+  let task: ReturnType<typeof page.render> | undefined;
+  const onAbort = () => task?.cancel();
   opts.signal?.addEventListener('abort', onAbort);
   try {
+    const operationsFilter = opts.leaveOut && (await withoutAnnotations(page, opts.leaveOut));
+    if (opts.signal?.aborted) return false;
+    task = page.render({
+      canvas,
+      viewport,
+      annotationMode: opts.annotationMode ?? pdfjs.AnnotationMode.ENABLE,
+      background: opts.background ?? 'white',
+      operationsFilter,
+    } as any);
     await task.promise;
     return true;
   } catch (err: any) {

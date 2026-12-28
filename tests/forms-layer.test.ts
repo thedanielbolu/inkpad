@@ -70,6 +70,20 @@ describe('forms layer build', () => {
     expect(mocks.FakeLayer.last!.refreshCanvases).toHaveBeenCalled();
   });
 
+  it('hides a sticky note that was taken off the page, and shows it again', async () => {
+    const { app, forms, el, pv } = setup([
+      { id: '5R', subtype: 'Text', annotationType: 1, hasOwnCanvas: true, rect: [100, 200, 120, 220] },
+      { id: '6R', subtype: 'Stamp', annotationType: 13, hasOwnCanvas: true, rect: [0, 0, 10, 10] },
+    ]);
+    const shown = () => [...el.querySelectorAll<HTMLElement>('.forms-canvas-host')].filter((host) => !host.hidden).map((host) => host.dataset.subtype);
+    (app as any).removedAnnotations = (subtype: string) => subtype === 'Text';
+    await forms.layer.render(el, pv as any, null as any);
+    expect(shown()).toEqual(['Stamp']);
+    (app as any).removedAnnotations = undefined;
+    forms.showCanvasHosts(el);
+    expect(shown()).toEqual(['Text', 'Stamp']);
+  });
+
   it('leaves a page without widgets, links or own-canvas annotations empty', async () => {
     const { forms, el, pv } = setup([{ id: '5R', annotationType: 1, hasOwnCanvas: false, rect: [0, 0, 10, 10] }]);
     await forms.layer.render(el, pv as any, null as any);

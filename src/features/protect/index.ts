@@ -39,7 +39,7 @@ const feature: Feature = {
       finalizeDoc: (pdf, opts, a) => finalizeProtect(pdf, opts, a),
     });
     // The choice is part of the document, so Undo, a restored draft and another file change it as well.
-    for (const event of ['change', 'doc'] as const) app.store.on(event, () => app.setRemovedAnnotations(removedAnnotations(app)));
+    app.store.on('change', () => app.setRemovedAnnotations(removedAnnotations(app)));
 
     // ---------------------------------------------------------------- commands (desktop menu ids)
     app.registerCommand({

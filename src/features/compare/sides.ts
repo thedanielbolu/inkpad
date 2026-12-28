@@ -78,16 +78,18 @@ export async function pageText(app: App, p: PageRef): Promise<TextItem[]> {
  */
 export async function renderPage(app: App, p: PageRef, canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal): Promise<boolean> {
   const page = await getPdfPage(p.src, p.index);
-  const leaveOut = p.pageId ? app.removedAnnotations : undefined;
-  const operationsFilter = leaveOut && (await withoutAnnotations(page, leaveOut));
   if (signal?.aborted) return false;
   const viewport = page.getViewport({ scale, rotation: (page.rotate + p.rotate) % 360 });
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
-  const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, background: 'white', operationsFilter } as any);
-  const onAbort = () => task.cancel();
+  let task: ReturnType<typeof page.render> | undefined;
+  const onAbort = () => task?.cancel();
   signal?.addEventListener('abort', onAbort);
   try {
+    const leaveOut = p.pageId ? app.removedAnnotations : undefined;
+    const operationsFilter = leaveOut && (await withoutAnnotations(page, leaveOut));
+    if (signal?.aborted) return false;
+    task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, background: 'white', operationsFilter } as any);
     await task.promise;
     return true;
   } catch (err: any) {
