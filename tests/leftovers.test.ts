@@ -351,8 +351,8 @@ function redact(i: number) {
 
 /** What a page that stays loses, because it also says something about other pages. */
 const SHARED_WORDS = ['ARTICLE', 'PRIVATE', 'RECIPIENT', 'SUMMARY', 'WEBPAGE'];
-/** What doesn't come along when a page is inserted into another document, such as links to other pages. */
-const ABOUT = ['ACTUAL', 'ALT', 'ALTANNOT', 'ATTACHED', 'CHAPTER', 'EXPANSION', 'ID', 'LABEL', 'LINKTO', 'NAMED', 'OLDPLACE', 'PART', 'PLACE', 'SECTION', 'TITLE'];
+/** What doesn't come along when a page is inserted into another document, such as bookmarks and the names of places. */
+const ABOUT = ['ACTUAL', 'ALT', 'ALTANNOT', 'ATTACHED', 'CHAPTER', 'EXPANSION', 'ID', 'LABEL', 'NAMED', 'OLDPLACE', 'PART', 'PLACE', 'SECTION', 'TITLE'];
 
 describe.each([['has its own list of fonts and images', false], ['shares one list with all pages', true]])('when each page %s, nothing of a missing page is in the file', (_how, shared) => {
   let source: Uint8Array;
@@ -413,6 +413,7 @@ describe('what belongs to the pages that stay keeps working', () => {
     // The first of the two copies is the original.
     expect(pages[0].links).toEqual([2, 1, 2, 1, 2, 1, 'https://example.com/URL_3_']);
     expect(pages[1].links).toEqual([2, 1, 2, 1, 2, 1, 'https://example.com/URL_2_']);
+    expect(pages[2].links).toEqual([2, 3, 2, 3, 2, 3, 'https://example.com/URL_3_']);
     expect(pages[0].fields).toEqual({ FIELD_3_: 'VALUE_3_', everywhere: 'same', choice: 'OPTION_3_' });
     expect(pages[1].fields).toEqual({ FIELD_2_: 'VALUE_2_', everywhere: 'same', choice: 'OPTION_3_' });
     expect(bookmarks).toEqual([
@@ -540,17 +541,30 @@ describe('what belongs to the pages that stay keeps working', () => {
     expect((await view(await only([2, 5, 6, 4]))).labels).toEqual(['ii', '2', '3', 'A-9']);
   });
 
-  it('for inserted pages, except links to other pages, which never do', async () => {
+  it('for inserted pages, and for links between them', async () => {
     await open(await book());
     await app.appendFile({ name: 'other.pdf', bytes: await book({ change: ({ annot }) => annot(3, { Subtype: 'Link', Dest: [0, 'Fit'] }) }) });
-    const file = await only([1, 7]);
+    const file = await only([1, 7, 8]);
     const { pages } = await view(file);
     expect(pages[0].links).toEqual([1, 1, 1, 'https://example.com/URL_1_']);
-    expect(pages[1].links).toEqual(['https://example.com/URL_3_']);
+    expect(pages[1].links).toEqual([2, 3, 2, 3, 2, 3, 'https://example.com/URL_3_']);
+    expect(pages[2].links).toEqual([2, 3, 2, 3, 2, 3, 'https://example.com/URL_4_']);
     expect(pages[1].fields).toMatchObject({ FIELD_3_: 'VALUE_3_', everywhere: 'same' });
     // What is on a page says so.
     const pdf = await PDFDocument.load(file);
     for (const page of pdf.getPages()) for (const a of page.node.Annots()!.asArray()) expect((pdf.context.lookup(a) as PDFDict).get(N('P'))).toBe(page.ref);
+  });
+
+  it('for a comment, even if its window or a second copy of its page is not shown', async () => {
+    await open(await book({ change: ({ ctx, get, pages, annot }) => {
+      const note = get(pages[2]).lookup(N('Annots'), PDFArray).get(0);
+      annot(1, { Subtype: 'Popup', Parent: note });
+      // InkPad 0.4.0 wrote such files when a page was inserted.
+      get(note).set(N('P'), ctx.register(get(pages[2]).clone(ctx)));
+    } }));
+    const page = (await PDFDocument.load(await only([3]))).getPage(0);
+    const note = page.node.Annots()!.lookup(0, PDFDict);
+    expect([note.get(N('Subtype')), note.get(N('P'))]).toEqual([N('Highlight'), page.ref]);
   });
 
   it('for a field of an inserted page, without its boxes on other pages, even if they do not say where they are', async () => {
@@ -720,6 +734,22 @@ describe('form fields', () => {
     const file = await only([3]);
     expect(wordsOf(file, 1)).toEqual([]);
     expect((await PDFDocument.load(file)).catalog.lookup(N('AcroForm'), PDFDict).lookup(N('CO'), PDFArray).size()).toBe(1);
+  });
+
+  it('go with their last box, even if a button on another page resets them', async () => {
+    await open(await book({ change: ({ get, add, annot, cat, ctx }) => {
+      const group = add({ T: T('group') });
+      const [first, both] = ['FIRST_1_', 'BOTH_9_'].map((V) => add({ FT: 'Tx', T: T(V), V: T(V), Parent: group }));
+      get(group).set(N('Kids'), ctx.obj([first]));
+      get(first).set(N('Kids'), ctx.obj([annot(1, { Subtype: 'Widget', Parent: first }), annot(2, { Subtype: 'Widget', Parent: first })]));
+      get(both).delete(N('Parent'));
+      get(both).set(N('Kids'), ctx.obj([annot(1, { Subtype: 'Widget', Parent: both }), annot(3, { Subtype: 'Widget', Parent: both })]));
+      const reset = annot(3, { Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: T('reset'), A: { S: 'ResetForm', Fields: [first, group, both] } });
+      for (const field of [group, both, reset]) (get(cat.get(N('AcroForm'))!).lookup(N('Fields')) as PDFArray).push(field);
+    } }));
+    const file = await only([3]);
+    expect([wordsOf(file, 1), wordsOf(file, 9)]).toEqual([[], ['BOTH']]);
+    expect(readable(file)).not.toContain('(group)');
   });
 
   it('take a signature with them, wherever else the document mentions it', async () => {

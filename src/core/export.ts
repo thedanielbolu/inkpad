@@ -3,8 +3,9 @@
  *
  * Strategy
  *  - The primary source is loaded and modified in place, so its forms, bookmarks, metadata and
- *    links survive. Pages from other sources are copied in. Pages are re-ordered, rotated, duplicated
- *    and removed to match the working document. Nothing of removed pages stays (leftovers.ts).
+ *    links survive. Pages from other sources are copied in, with links that work (copypages.ts). Pages
+ *    are re-ordered, rotated, duplicated and removed to match the working document. Nothing of removed
+ *    pages stays (leftovers.ts).
  *  - Encrypted sources that no `prepareSource` hook could decrypt, pages a hook marks as 'raster'
  *    (e.g. redaction), and `rasterAll` exports are rendered by pdf.js and embedded as images.
  *  - Each object's ObjectType.export() draws it; then `decoratePage`, `finalizeDoc` and
@@ -27,6 +28,7 @@ import {
   type RGB,
 } from 'pdf-lib';
 import type { App } from './app';
+import { copyPages } from './copypages';
 import { renumber } from './garbage';
 import { removeLeftovers } from './leftovers';
 import { countOperators, loadPdf, pdfjs, renderPageCanvas } from './pdf';
@@ -324,10 +326,10 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
   const out = primaryDoc || (await PDFDocument.create());
   const originals = primaryDoc ? primaryDoc.getPages() : [];
 
-  // 3. Decide mode per page and obtain pdf-lib pages for vector entries.
+  // 3. Decide mode per page and obtain pdf-lib pages.
   const entries: Entry[] = [];
   const usedOriginal = new Set<number>();
-  const copyQueue = new Map<string, { entry: Entry; index: number }[]>();
+  const copyQueue = new Map<string, Entry[]>();
   for (const page of pages) {
     let mode: 'vector' | 'raster' = opts.rasterAll || !loaded.get(page.src) ? 'raster' : 'vector';
     for (const hk of hooks) {
@@ -336,38 +338,29 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
     }
     const entry: Entry = { page, mode, srcRot: 0 };
     entries.push(entry);
-    if (mode === 'raster') rasterIds.add(page.id);
-    if (mode !== 'vector') continue;
-    if (page.src === primaryId && primaryDoc) {
-      if (!usedOriginal.has(page.index)) {
-        usedOriginal.add(page.index);
-        entry.pdfPage = originals[page.index];
-      } else {
-        const [copy] = await out.copyPages(primaryDoc, [page.index]);
-        entry.pdfPage = copy;
-      }
+    if (mode === 'raster') {
+      rasterIds.add(page.id);
+      entry.pdfPage = PDFPage.create(out); // it gets its image later, but links can already lead to it
+      entry.pdfPage.setSize(page.w, page.h);
+    } else if (page.src === primaryId && primaryDoc && !usedOriginal.has(page.index)) {
+      usedOriginal.add(page.index);
+      entry.pdfPage = originals[page.index];
     } else {
       const list = copyQueue.get(page.src) || [];
-      list.push({ entry, index: page.index });
+      list.push(entry);
       copyQueue.set(page.src, list);
     }
   }
   for (const [srcId, list] of copyQueue) {
-    const doc = loaded.get(srcId)!;
-    // Copy each distinct index once per batch; repeated indexes get their own batch.
-    const remaining = [...list];
-    while (remaining.length) {
-      const seen = new Set<number>();
-      const batch = remaining.filter((it) => (seen.has(it.index) ? false : (seen.add(it.index), true)));
-      const copies = await out.copyPages(doc, batch.map((b) => b.index));
-      batch.forEach((b, i) => (b.entry.pdfPage = copies[i]));
-      for (const b of batch) remaining.splice(remaining.indexOf(b), 1);
-    }
+    const images = new Map<number, PDFRef>();
+    for (const e of entries) if (e.page.src === srcId && e.mode === 'raster' && !images.has(e.page.index)) images.set(e.page.index, e.pdfPage!.ref);
+    const copies = copyPages(out, loaded.get(srcId)!, list.map((e) => e.page.index), srcId === primaryId ? usedOriginal : undefined, images);
+    list.forEach((e, i) => (e.pdfPage = copies[i]));
   }
   for (const e of entries) if (e.pdfPage) e.srcRot = e.pdfPage.getRotation().angle;
   // Are there pages that won't be in the file themselves? They were deleted, not asked for, or are replaced by images.
   const leftOut = [...loaded].some(([id, doc]) => {
-    const kept = new Set(entries.filter((e) => e.page.src === id && e.pdfPage).map((e) => e.page.index));
+    const kept = new Set(entries.filter((e) => e.page.src === id && e.mode === 'vector' && e.pdfPage).map((e) => e.page.index));
     return !!doc && kept.size < doc.getPageCount();
   });
 
@@ -392,7 +385,7 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
       const blob: Blob = await new Promise((r) => canvas.toBlob((b) => r(b!), 'image/jpeg', 0.9));
       const img = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
       canvas.width = canvas.height = 0;
-      const pg = out.addPage([e.page.w, e.page.h]);
+      const pg = out.addPage(e.pdfPage ?? [e.page.w, e.page.h]);
       pg.drawImage(img, { x: 0, y: 0, width: e.page.w, height: e.page.h });
       pg.setRotation(degrees(e.page.rotate));
       e.pdfPage = pg;
