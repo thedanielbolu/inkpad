@@ -160,7 +160,10 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   change and after an undone one. A video and an attached file of page 1 were gone from an extract of page 3, and a file
   of the whole document stayed. With simulated touch, the touch layout came on and two fingers zoomed. The checks for
   PR #7 and PR #8 passed again.
-- Not checked: a real iPad, and Safari on the live site.
+- The session that made PR #6 checked signatures there too, in Chromium. It signed a PDF on the site and saved it in place,
+  as a copy and as a download, and again after an undone change. All files have the same bytes, and OpenSSL finds the
+  signature valid. After a change that stays, the Signatures panel says that no signature counts any more.
+- Not checked on the live site: a real iPad, Safari, and PDFs signed with other apps.
 - For scripted checks with simulated touch: load a page before switching touch on, and use one window at a time. Windows
   that cover each other get no frames.
 - Left: a Mac release. Only this note changed. No version change.
