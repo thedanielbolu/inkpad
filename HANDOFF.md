@@ -41,8 +41,10 @@ Last updated 2027-01-01 by Claude.
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
 - The owner's Mac runs a local build of `main` (`dd22a15`), with PR #5 to PR #11. It says 0.4.0, build 0.4.0.270101, and
   isn't published.
-- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12), removed comments that leave the screen at once, is open but
-  not ready. In PDFs with very many form fields, stamps and text boxes from other apps can be missing right after opening.
+- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12) is open and ready to merge when the owner decides. Comments from
+  other apps leave the screen as soon as Remove Hidden Information is used, not only the saved file. It has everything from
+  `main` up to PR #13. Typecheck, all 719 tests and the build pass. After the last fixes, only the Mac app was
+  checked again, not the web build.
 
 ## Working on now
 
@@ -50,7 +52,6 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
-| Claude | `fix/removed-comments-on-screen` | `src/core/pdf.ts`, `src/ui/viewer.ts`, `src/features/` comments, compare, forms, navigate, organize, protect, and their tests | 2027-01-01 |
 
 ## Next up
 
@@ -59,7 +60,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
    signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
    tell users. See Known problems.
-3. Finish PR #12, which takes removed comments off the screen as well. See Current state.
+3. PR #12 waits for the owner's decision. Once it is in, the website and the Mac release need it too.
 4. Keep the values that flattening a form can lose. See Known problems.
 5. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
 6. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
@@ -78,6 +79,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 12. Show in the Attachments and Bookmarks panels and in Document Properties what Remove Hidden Information takes out. See
    Known problems.
 13. List the comments of a file that is opened while the Comments panel shows. See Known problems.
+14. Keep comments of other apps whole on pages with form fields. See Known problems.
 
 ## Not tested
 
@@ -89,7 +91,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   physical phone testing, a real printer, Windows and Linux.
 - Removing comments that Acrobat wrote. Tested with comments from Preview's PDF engine, and with a script that adds
   comments to a tagged PDF the way the PDF standard describes.
-- Removed comments leaving the screen in Safari and on an iPad. Checked in the Mac app and in Chromium.
+- Removed comments leaving the screen in Safari itself and on an iPad. Checked in the Mac app, and in Chromium and WebKit
+  on a Mac.
 - Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
   what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
 - Links in PDFs that Word, InDesign, LibreOffice or LaTeX wrote, and clicking them in Acrobat. Tested with files from
@@ -139,6 +142,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   Preview's PDF engine in a script, not with Preview itself.
 - **The Comments panel** says “No comments yet” for a file that is opened while the panel shows. Switching to another tab
   and back helps.
+- **Comments on pages with form fields** can lack a part of their text right after opening, and stay that way. That is rare:
+  they have to be stored uncompressed, and pdf.js has to fetch something for them, such as a Japanese font that isn't in the
+  file. `main` does the same.
+- **Sticky notes from other apps** can vanish from a page with form fields after Clear Form, Import Form Data or a restored
+  draft. Zooming brings them back.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
   breaks any signature already in it. So does saving after a change. The old signature field then stays in the file,
@@ -174,6 +182,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   PDF don't come along, because the open document can use the same ones.
 - What Remove Hidden Information takes off the pages leaves the screen and the file by the same rule, `removedAnnotations()`
   in `src/features/protect/sanitize.ts`. The files that were opened stay as they are, so Undo only has to draw again.
+- A drawing that is under way is finished even if the page has to look different by now. It just doesn't count
+  (`PageView.look`, `Thumbs.look`). If it is stopped, pdf.js reads on for a moment, and the next drawing can lose a part of
+  the comments for good. For the same reason, ask for a page's comments with `allAnnotations()`.
+- The export remembers which annotations it wrote (`ownAnnotations()`). Names don't tell them from those in the opened files,
+  because a file that InkPad saved earlier has the same ones.
 - A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
   doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
@@ -183,6 +196,29 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2027-01-01 · Claude · `fix/removed-comments-on-screen` · Comments stay whole, and the review is finished
+
+- Merged `main` with PR #10 and PR #13 into the branch. Only this note conflicted.
+- Corrects the entry from 2026-12-27: `viewer.rerender()` no longer stops a drawing. That was new in this branch and could
+  cost comments a part of their text. In a PDF with 2,500 fields and an uncompressed text box and stamp in Japanese, it
+  happened in 16 of 16 openings. Now it is 0 of 16, as on `main`. Compare lets drawings finish as well.
+- The saved file has what the screen shows in more cases. What another app wrote about a link or a field goes, and so do
+  comments that a page inherits. Comments in a file that InkPad saved earlier don't pass for its own any more when pages are
+  inserted or replaced. Form fields keep their order.
+- What was written in InkPad about a text box, a white-out or another object goes with the other comments. It stayed in the
+  file before, also on `main`. Undo brings it back.
+- With only attached files removed, the Comments panel lists what belonged to them as the saved file will have it. The number
+  in the dialog counts comments on links and fields too.
+- 37 tests more than on `main`. I broke 65 parts of the change one at a time, and a test failed in 64 cases.
+  Two reviewers went through the branch independently, and two others tried to refute what they found.
+- On `1ca67dd`: typecheck, 719/719 tests and the build, and in the Mac app from source the same checks as on 2026-12-27.
+- On `913aff8`, before the last fixes, and not repeated since: the web build in Chromium and in WebKit (remove, undo, redo,
+  turn off, only attached files, typing into a field, saving, Compare, and in Chromium a restored draft), and random steps in
+  the Mac app and in WebKit with every picture looked at after each round. The scripts are not in this repository.
+- One touch test failed once while the build ran at the same time. It passed every time after that.
+- Left: the web build on the final code, the owner's decision, and what Next up and Not tested say. No merge, no deployment,
+  no version change.
 
 ### 2027-01-01 · Claude · `fix/copied-pages-complete` · Copied pages keep their fonts and images
 
