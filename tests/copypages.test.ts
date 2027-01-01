@@ -6,7 +6,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFObject, PDFRef, PDFStream, PDFString } from 'pdf-lib';
 import { App } from '../src/core/app';
-import { loadPdf, type PDFPageProxy } from '../src/core/pdf';
+import { loadPdf, pdfjs, type PDFPageProxy } from '../src/core/pdf';
 import organize from '../src/features/organize';
 import { mergeFiles } from '../src/features/organize/pdfgen';
 
@@ -406,6 +406,62 @@ describe('combining files into a new document', () => {
       ...Array(4).fill(times(8, 3, 4, 5, 6)),
       ...Array(4).fill(times(4, 7, 8, 9, 10)),
     ]);
+  });
+});
+
+describe('what inserted and combined pages draw with', () => {
+  interface Parts { ctx: PDFDocument['context']; page: PDFDict; tree: PDFDict; font: PDFRef; image: PDFRef; spoil(o: PDFObject | undefined): void }
+
+  /** A page that writes TEXT and draws an image. With the right font, each T is an A. `spoil`: pdf-lib can't read it, but viewers can. */
+  async function letter(change: (p: Parts) => void) {
+    const pdf = await PDFDocument.create();
+    const { context: ctx } = pdf;
+    for (let i = 0; i < 40; i++) ctx.register(ctx.obj({ Unused: i })); // so the numbers mean nothing in another file
+    const page = pdf.addPage([300, 500]).node;
+    page.set(N('Contents'), ctx.register(ctx.stream('BT /F0 20 Tf 50 300 Td (TEXT) Tj ET q 80 0 0 40 50 100 cm /Im0 Do Q')));
+    change({
+      ctx, page, tree: pdf.catalog.Pages(),
+      font: ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Courier', Encoding: ctx.register(ctx.obj({ Type: 'Encoding', Differences: [84, 'A'] })) })),
+      image: ctx.register(ctx.stream('12345678', { Type: 'XObject', Subtype: 'Image', Width: 8, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8 })),
+      spoil: (o) => ctx.lookup(o, PDFDict).set(N('Pad'), T('.......')),
+    });
+    const text = Buffer.from(await pdf.save({ useObjectStreams: false })).toString('latin1');
+    return new Uint8Array(Buffer.from(text.replaceAll('/Pad (.......)', '/Pad  strange  '), 'latin1'));
+  }
+
+  const shows = async (file: Uint8Array, i: number) => {
+    const pdf = await loadPdf(file);
+    const page = await pdf.getPage(i);
+    const { items } = await page.getTextContent();
+    const { fnArray } = await page.getOperatorList();
+    await pdf.loadingTask.destroy();
+    return { text: items.map((t: any) => t.str).join(''), images: fnArray.filter((fn) => fn === pdfjs.OPS.paintImageXObject).length };
+  };
+  const cases: [string, (p: Parts) => void][] = [
+    ['the list of a page, if pdf-lib can not read it', ({ ctx, page, font, image, spoil }) => {
+      const list = ctx.register(ctx.obj({ Font: { F0: font }, XObject: { Im0: image } }));
+      spoil(list);
+      page.set(N('Resources'), list);
+    }],
+    ['a font, if pdf-lib can not read it', ({ ctx, page, font, image, spoil }) => {
+      spoil(font);
+      page.set(N('Resources'), ctx.obj({ Font: { F0: font }, XObject: { Im0: image } }));
+    }],
+    ['the page tree, if a page has only a part in its own list', ({ ctx, page, tree, font, image }) => {
+      tree.set(N('Resources'), ctx.obj({ Font: { F0: font } }));
+      page.set(N('Resources'), ctx.obj({ XObject: { Im0: image } }));
+    }],
+  ];
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}));
+
+  it.each(cases)('comes along from %s', async (_what, change) => {
+    const source = await letter(change);
+    const whole = { text: 'AEXA', images: 1 };
+    expect(await shows(source, 1)).toEqual(whole);
+    await open(await other());
+    await insert(source);
+    expect(await shows(await save(1), 2)).toEqual(whole);
+    expect(await shows(await mergeFiles(app, [{ name: 'a.pdf', bytes: await other() }, { name: 'b.pdf', bytes: source }]), 3)).toEqual(whole);
   });
 });
 

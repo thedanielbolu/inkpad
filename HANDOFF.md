@@ -11,10 +11,10 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 ## Current state
 
-Last updated 2026-12-27 by Claude.
+Last updated 2027-01-01 by Claude.
 
-- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus seven changes
-  from 2026-12-27, all merged at the owner's request. Typecheck, all 679 tests and the build pass.
+- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus eight changes
+  since then, all merged at the owner's request. Typecheck, all 682 tests and the build pass.
   - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
     from another app. The pages stay text and the comments are really gone.
   - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
@@ -30,6 +30,8 @@ Last updated 2026-12-27 by Claude.
     duplicated or combined.
   - [PR #10](https://github.com/thedanielbolu/inkpad/pull/10) fixes three ways in which saving made a PDF worse: with pages
     that inherit from the page tree, with a form field that can't be drawn, and in Reduce File Size.
+  - [PR #13](https://github.com/thedanielbolu/inkpad/pull/13) keeps the fonts and images of inserted and combined pages in
+    two rare cases that PR #10 and PR #11 left open.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was last updated from `main`
   (`6c97b80`) on 2026-12-27 and has PR #5 to PR #9.
 - Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
@@ -37,7 +39,10 @@ Last updated 2026-12-27 by Claude.
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
-- The owner's Mac runs a local build with PR #5 to PR #9. It says 0.4.0, build 0.4.0.1227, and isn't published.
+- The owner's Mac runs a local build of `main` (`dd22a15`), with PR #5 to PR #11. It says 0.4.0, build 0.4.0.270101, and
+  isn't published.
+- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12), removed comments that leave the screen at once, is open but
+  not ready. In PDFs with very many form fields, stamps and text boxes from other apps can be missing right after opening.
 
 ## Working on now
 
@@ -48,29 +53,25 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. The website has PR #5 to PR #9 and needs an update for PR #10 and PR #11. Ask the owner before running `pages.yml` from
-   `main`.
+1. The website has PR #5 to PR #9 and needs an update for PR #10, PR #11 and PR #13. Ask the owner before running
+   `pages.yml` from `main`.
 2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
    signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
    tell users. See Known problems.
-3. Take removed comments off the screen as well. See Known problems.
-4. Two small changes make copied pages complete, now that PR #10 and PR #11 are both in. Call `detachPages(src)` before
-   `copyPages` in `mergeFiles()`, for pages that inherit some of their fonts. And in `copy()` of `src/core/copypages.ts`, use
-   `replaceRefs()` from `src/core/garbage.ts` for objects that pdf-lib can't read. Without that, a page can lose a font or
-   an image. See Known problems.
-5. Keep the values that flattening a form can lose. See Known problems.
-6. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
-7. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
+3. Finish PR #12, which takes removed comments off the screen as well. See Current state.
+4. Keep the values that flattening a form can lose. See Known problems.
+5. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
+6. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
    now, so that takes nothing but its address.
-8. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+7. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
    needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
-9. Set up a Developer ID Application certificate with its private key and a `notarytool`
+8. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-10. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+9. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-11. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+10. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
 
 ## Not tested
@@ -120,9 +121,6 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   them on screen until then, so nobody notices. The export doesn't add the layers of copied pages to the document's list.
 - **Alternative texts of an inserted page** are those of a page of the open document, if that is an accessible PDF. The
   page keeps a number that only has a meaning in the tags of the document it comes from.
-- **Inserted and combined pages** lose a font or an image if only an object leads to it that pdf-lib can't read. That object
-  is copied with the numbers of its old document. Combining files also loses fonts that a page gets from a node above it
-  although it has a list of its own. Both are rare. Next up says how to fix them.
 - **Flattening a form** loses a value without a warning if it isn't drawn yet and has letters that pdf-lib's fonts don't
   have, such as Greek or Japanese ones. Saving without flattening keeps it.
 - **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
@@ -169,6 +167,24 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2027-01-01 · Claude · `fix/copied-pages-complete` · Copied pages keep their fonts and images
+
+- The two small changes that were under Next up since PR #10 and PR #11 are both in. `copy()` in `src/core/copypages.ts`
+  gives objects that pdf-lib can't read their new numbers, and `mergeFiles()` calls `detachPages` first. Without that, an
+  inserted or combined page could lose a font or an image.
+- Added three tests in [copypages.test.ts](tests/copypages.test.ts). They insert and combine such pages and read them with
+  pdf.js. All three fail without the change.
+- On this branch: typecheck, 682/682 tests and the build. In the Mac app from source: inserted such pages and saved.
+  PDFKit draws them exactly like the originals. Combining was only tested with the unit tests.
+- Before that, on `main` (`dd22a15`) with PR #10 and PR #11: typecheck, 679/679 tests and the build. In the Mac app from
+  source: links on inserted and moved pages, pages that inherit from the page tree, a field without a box, and again the
+  checks for redacted, extracted and deleted pages.
+- Also built the Apple silicon app from `main` (`dd22a15`, without this fix) and installed it on the owner's Mac, with the
+  same two settings as before and build number 0.4.0.270101. Checked in the packaged app: the start screen in light and
+  dark, editing, saving and reopening, signed files, Remove Hidden Information, and the checks above. The installed copy
+  starts normally and opens a PDF the way Finder does. Not checked: Intel, or a downloaded copy under quarantine.
+- Left: the website and a Mac release, which need the owner's decision, and PR #12. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Merged with PR #5, PR #9 and PR #11
 
