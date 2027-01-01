@@ -11,7 +11,7 @@ import type { App } from '../../core/app';
 import type { ChangeInfo, Obj } from '../../core/types';
 import { contextMenu, h, isMac, svgEl, toast } from '../../core/ui';
 import { uid } from '../../core/util';
-import { fmtDateTime, notePalette, objText, relTime, type Reply } from './model';
+import { fmtDateTime, NO_THREAD, notePalette, objText, relTime, type Reply } from './model';
 import { noteIconSvg } from './render';
 
 export type PopoverFocus = 'text' | 'reply' | null;
@@ -37,7 +37,7 @@ export function deleteThread(app: App, id: string) {
     app.store.removeObjs([id], `Delete ${label.toLowerCase()}`);
     toast(`${label} deleted`, { action: { label: 'Undo', run: () => void app.run('undo') } });
   } else {
-    app.store.updateObj(id, { comment: undefined, replies: undefined, status: undefined, statusBy: undefined, statusAt: undefined }, 'Delete comment');
+    app.store.updateObj(id, NO_THREAD, 'Delete comment');
     toast('Comment deleted', { action: { label: 'Undo', run: () => void app.run('undo') } });
   }
 }

@@ -3,8 +3,8 @@
 A brief for Carbon. The owner asked for this on 2027-01-01: “I want it to be able to open all documents format. not just
 pdf.” Carbon builds it, on the branch `feature/open-documents`.
 
-Claude wrote down here what is already there and what was tried. It was checked on `main` at `209f3db`, on macOS 27.0.1 with
-Apple silicon and Electron 45.6.2, unless it says otherwise. Delete this file or turn it into documentation when you are
+Claude wrote down here what is already there and what was tried. It was checked on macOS 27.0.1 with Apple silicon and
+Electron 45.6.2, unless it says otherwise. The branch has `main` up to PR #12 and PR #13 in it. Delete this file or turn it into documentation when you are
 done.
 
 ## What it should do
@@ -164,10 +164,6 @@ What npm said on 2027-01-01:
 - Load a library only when a file needs it. The website is 17 MB now.
 - New code goes into `src/features/<id>/` and a file of its own in `electron/`. The bridge is `electron/preload.cjs` and
   `src/core/platform.ts`. Other features stay as they are, except for the places named above.
-- Claude's [PR #12](https://github.com/thedanielbolu/inkpad/pull/12) may still be open. It changes `ARCHITECTURE.md`,
-  `src/core/app.ts`, `src/core/export.ts`, `src/core/pdf.ts`, `src/ui/viewer.ts` and parts of Comments, Compare, Forms,
-  Navigate, Organize, Page tools and Protect. In `app.ts`, touch only `loadSource()`, `openFiles()`, `openDocument()` and
-  saving until it is merged.
 
 ## Testing
 

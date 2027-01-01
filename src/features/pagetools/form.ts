@@ -204,7 +204,7 @@ export class PagePreview {
     try {
       const off = document.createElement('canvas');
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const ok = await renderToCanvas(this.app.store.source(page.src), page.index, off, s * dpr);
+      const ok = await renderToCanvas(this.app.store.source(page.src), page.index, off, s * dpr, { leaveOut: this.app.removedAnnotations });
       if (!ok || token !== this.token) return;
       this.canvas.width = off.width;
       this.canvas.height = off.height;

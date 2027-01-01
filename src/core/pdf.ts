@@ -87,16 +87,64 @@ export interface RenderOptions {
   signal?: AbortSignal;
 }
 
+/** Once a document is closed, pdf.js may leave a question about it, or a drawing, without an answer for good. */
+function assertOpen(pdf: PDFDocumentProxy) {
+  if (pdf.loadingTask.destroyed) throw new pdfjs.RenderingCancelledException('The document was closed');
+}
+
+/** What pdf.js tells about an annotation, as far as it is used here. */
+export interface AnnotationInfo {
+  id: string;
+  /** 'Highlight', 'Stamp'... */
+  subtype: string;
+  pageIndex: number;
+  inReplyTo?: string | null;
+}
+
+/**
+ * All annotations on some pages, hidden ones too. `page.getAnnotations()` would also read what they show. If that isn't
+ * compressed in the file, pdf.js reads it only once for everybody who wants the page at that moment. A drawing of the page
+ * could then lose a part of it, and would stay like that.
+ */
+export async function allAnnotations(pdf: PDFDocumentProxy, indexes: number[]): Promise<AnnotationInfo[]> {
+  const others = new Set(Array.from({ length: pdf.numPages }, (_, i) => i));
+  // Asked for the ones to print, pdf.js lists all of a page and reads none. After that, it can give the whole list. One
+  // page that it can't read must not hide those on the others.
+  await Promise.all(indexes.map(async (i) => {
+    try {
+      await (await getPdfPage(pdf, i)).getAnnotations({ intent: 'print' });
+      others.delete(i);
+    } catch {
+      /* it can't draw them either */
+    }
+  }));
+  assertOpen(pdf);
+  return ((await pdf.getAnnotationsByType(null as any, others)) ?? []) as AnnotationInfo[];
+}
+
+const subtypeCache = new WeakMap<PDFDocumentProxy, Map<number, Promise<Map<string, string>>>>();
+
+/** Subtypes of a page's annotations by the ids that a drawing has (cached). */
+function annotationSubtypes(pdf: PDFDocumentProxy, index: number): Promise<Map<string, string>> {
+  let m = subtypeCache.get(pdf);
+  if (!m) subtypeCache.set(pdf, (m = new Map()));
+  let p = m.get(index);
+  if (!p) m.set(index, (p = allAnnotations(pdf, [index]).then((all) => new Map(all.map((a) => [a.id, a.subtype])))));
+  return p;
+}
+
 /**
  * A filter for the operators of a page that skips what some annotations draw. Ask it about every operator in order,
  * since an annotation's own operators sit between a begin and an end.
  */
-async function withoutAnnotations(page: PDFPageProxy, leaveOut: (subtype: string) => boolean) {
+export async function withoutAnnotations(src: Source | PDFDocumentProxy, index: number, leaveOut: (subtype: string) => boolean) {
   const { beginAnnotation, endAnnotation } = pdfjs.OPS;
-  const ids = new Set((await page.getAnnotations()).filter((a) => leaveOut(a.subtype)).map((a) => a.id));
+  const pdf = 'pdf' in src ? src.pdf : src;
+  const subtypes = await annotationSubtypes(pdf, index);
+  assertOpen(pdf);
   let skip = false;
   return (i: number, { fnArray, argsArray }: { fnArray: number[]; argsArray: any[] }): boolean => {
-    if (fnArray[i] === beginAnnotation) skip = ids.has(argsArray[i][0]);
+    if (fnArray[i] === beginAnnotation) skip = subtypes.has(argsArray[i][0]) && leaveOut(subtypes.get(argsArray[i][0])!);
     const use = !skip;
     if (fnArray[i] === endAnnotation) skip = false;
     return use;
@@ -112,16 +160,19 @@ export async function renderToCanvas(src: Source, index: number, canvas: HTMLCan
   const viewport = page.getViewport({ scale });
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
-  const task = page.render({
-    canvas,
-    viewport,
-    annotationMode: opts.annotationMode ?? pdfjs.AnnotationMode.ENABLE,
-    background: opts.background ?? 'white',
-    operationsFilter: opts.leaveOut && (await withoutAnnotations(page, opts.leaveOut)),
-  } as any);
-  const onAbort = () => task.cancel();
+  let task: ReturnType<typeof page.render> | undefined;
+  const onAbort = () => task?.cancel();
   opts.signal?.addEventListener('abort', onAbort);
   try {
+    const operationsFilter = opts.leaveOut && (await withoutAnnotations(src, index, opts.leaveOut));
+    if (opts.signal?.aborted) return false;
+    task = page.render({
+      canvas,
+      viewport,
+      annotationMode: opts.annotationMode ?? pdfjs.AnnotationMode.ENABLE,
+      background: opts.background ?? 'white',
+      operationsFilter,
+    } as any);
     await task.promise;
     return true;
   } catch (err: any) {
@@ -195,7 +246,7 @@ export async function countOperators(pdf: PDFDocumentProxy, index: number, leave
   const page = await pdf.getPage(index + 1);
   const ops = await page.getOperatorList();
   if (!leaveOut) return ops.fnArray.length;
-  const uses = await withoutAnnotations(page, leaveOut);
+  const uses = await withoutAnnotations(pdf, index, leaveOut);
   // An annotation on a layer sits between two marks of its own. Marks draw nothing, so here none of them count.
   const { beginMarkedContent, beginMarkedContentProps, endMarkedContent } = pdfjs.OPS;
   const marks = new Set([beginMarkedContent, beginMarkedContentProps, endMarkedContent]);

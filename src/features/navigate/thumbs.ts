@@ -41,7 +41,12 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
     for (const e of entries) {
       const id = (e.target as HTMLElement).dataset.pageId!;
       if (e.isIntersecting) pending.add(id);
-      else pending.delete(id);
+      else {
+        pending.delete(id);
+        // An old picture must not show for a moment once the page is in view again.
+        const t = thumbs.get(id);
+        if (t && !t.drawn) t.canvas.width = t.canvas.height = 0;
+      }
     }
     void pump();
   }, { root: el, rootMargin: '400px 0px' });
@@ -63,7 +68,7 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
           const s = fitScale(t.page);
           const dpr = Math.min(2, window.devicePixelRatio || 1);
           const c = h('canvas', { class: 'navigate-thumb-canvas' });
-          if (await renderToCanvas(src, t.page.index, c, s * dpr)) {
+          if (await renderToCanvas(src, t.page.index, c, s * dpr, { leaveOut: app.removedAnnotations })) {
             if (gen !== docGen) return;
             c.style.width = `${t.page.w * s}px`;
             c.style.height = `${t.page.h * s}px`;
@@ -81,6 +86,14 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
       running = false;
       // A rebuild interrupted this run: continue with the new document state.
       if (pending.size && gen !== docGen) void pump();
+    }
+  }
+
+  /** Look at the thumbnails that need drawing again: queue those in view, empty the others. */
+  function requeue() {
+    for (const t of thumbs.values()) if (!t.drawn) {
+      io.unobserve(t.el);
+      io.observe(t.el);
     }
   }
 
@@ -140,11 +153,7 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
       frag.append(t.el);
     });
     list.replaceChildren(frag);
-    // Re-queue visible thumbnails that still need drawing.
-    for (const t of thumbs.values()) if (!t.drawn) {
-      io.unobserve(t.el);
-      io.observe(t.el);
-    }
+    requeue();
     syncSelection();
     markCurrent(false);
   }
@@ -280,6 +289,11 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
   });
   st.on('change', (c) => {
     if (c.structure) rebuild();
+  });
+  app.on('annotations', () => {
+    docGen++; // the one being drawn is out of date as well
+    for (const t of thumbs.values()) t.drawn = '';
+    requeue();
   });
   app.viewer?.on('page', () => markCurrent(true));
   app.on('view', (v) => {

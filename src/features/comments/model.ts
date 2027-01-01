@@ -306,6 +306,9 @@ export function isCommentObj(o: Obj, typeIsComment: boolean | undefined): boolea
   return !!typeIsComment || !!(o.comment && String(o.comment).trim()) || !!(Array.isArray(o.replies) && o.replies.length);
 }
 
+/** Takes the comment off an object that is something else, such as a text box. */
+export const NO_THREAD = { comment: undefined, replies: undefined, status: undefined, statusBy: undefined, statusAt: undefined };
+
 /** Objects whose status (resolve/reopen) and replies this feature writes to the PDF. */
 export const OWN_TYPES = new Set(['note', 'stamp']);
 
@@ -414,6 +417,21 @@ export function entriesFromAnnots(annots: RawAnnot[], page: { id: string; index:
     e.haystack = makeHaystack(e);
   }
   return top;
+}
+
+/**
+ * A page's annotations without the kinds that were removed. What belonged to one of those stands on its own then, as it
+ * does in the saved file.
+ */
+export function withoutRemoved(annots: RawAnnot[], removed?: (subtype: string) => boolean): RawAnnot[] {
+  if (!removed) return annots;
+  const gone = new Set(annots.filter((a) => removed(a.subtype || '')).map((a) => a.id));
+  return annots.filter((a) => !gone.has(a.id)).map((a) => {
+    if (!gone.has(a.inReplyTo ?? '')) return a;
+    // Of a grouped one, pdf.js only tells the author, the text and the time of the one that is gone.
+    const own = a.replyType === 'Group' ? { titleObj: null, contentsObj: null, modificationDate: null, creationDate: null } : {};
+    return { ...a, ...own, inReplyTo: null };
+  });
 }
 
 /** Plain-text summary of comments (for "Export comment summary"). */
