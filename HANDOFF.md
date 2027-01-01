@@ -117,6 +117,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Save overwrites an opened picture** with the PDF that was made from it. Tried in the Mac app with a PNG. By the code, it
   also happens on the website if the browser hands out file handles, as Chrome does. And if several files are opened at
   once, Save writes all their pages into the first one. Use Save As until it is fixed.
+- **An opened photo keeps its location.** The picture importer puts a `.jpg` into the PDF as it is, with the place where it was
+  taken if the photo has it. By the code, Create PDF from Images does the same.
 - **Unsaved changes to an opened picture** aren't offered again after a crash. The PDF made from it has the time in it, so
   recovery doesn't recognize it.
 - **Thumbnails** show the original page, not added marks or crops.

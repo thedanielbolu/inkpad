@@ -4,8 +4,8 @@ A brief for Carbon. The owner asked for this on 2027-01-01: “I want it to be a
 pdf.” Carbon builds it, on the branch `feature/open-documents`.
 
 Claude wrote down here what is already there and what was tried. It was checked on macOS 27.0.1 with Apple silicon and
-Electron 45.6.2, unless it says otherwise. The branch has `main` up to PR #12 and PR #13 in it. Delete this file or turn it into documentation when you are
-done.
+Electron 45.6.2, unless it says otherwise. The branch has `main` up to PR #13 in it. Delete this file or turn it into
+documentation when you are done.
 
 ## What it should do
 
@@ -29,11 +29,14 @@ the picture is gone. I did that with a copy of a PNG. With Word files it would d
   browsers that hand out file handles, such as Chrome.
 - **Several files at once** become one document that keeps the path of the first and doesn't count as changed. If the first
   is a PDF, Save writes all pages into it without asking. So `openFiles()` has to drop path and handle then, as
-  `combineFiles()` in `src/features/organize/combine.ts` does.
+  `combineFiles()` in `src/features/organize/combine.ts` does. It also has to count as changed: call `markDirty()`, not
+  `markSaved()`. Otherwise the window closes without asking, and the joined document is lost.
 - **Export to Word and Export as Text** suggest `report.docx` and `report.txt`, which can be the name of the original. Add
   something to the name in `src/features/convert/exporttext.ts`.
 - The first Save has to ask where to put `name.pdf`, and should offer the folder of the original. `files:save` in
   `electron/main.cjs` takes that folder from `path`, so it needs another way to get it.
+- **Never offer or accept the path of the original.** A Word file can be called `contract.pdf`, and then the first Save would
+  offer exactly that file. Offer `contract 2.pdf` then, and let `files:save` refuse the path of the original.
 - Write tests that fail today. It is fine to do this in a pull request of its own. Claude offered to do it first, so look at
   `main` before you start.
 
@@ -72,40 +75,63 @@ real text. Printing took 0.2 to 0.6 seconds each.
 ```js
 const ses = session.fromPartition(`convert-${randomUUID()}`); // in memory, for this file only
 ses.webRequest.onBeforeRequest((d, done) => done({ cancel: !(d.url.startsWith(folderUrl) || d.url.startsWith('data:')) }));
+ses.setPermissionRequestHandler((_wc, _permission, done) => done(false)); // or a page can open other apps
+ses.on('will-download', (e) => e.preventDefault());
 const win = new BrowserWindow({ show: false, webPreferences: { session: ses, sandbox: true, javascript: false } });
-await win.loadFile(html);
-const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, generateTaggedPDF: true });
-win.destroy();
+try {
+  await win.loadFile(html);
+  return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, generateTaggedPDF: true });
+} finally {
+  win.destroy(); // also when a time limit ends it, or the window stays with the document in it
+}
 ```
 
-With a hostile page, its script didn't run, and its remote picture and a frame with a local file were blocked. `folderUrl`
-has to end with a slash.
+With a hostile page, its script didn't run, and its remote picture and a frame with a local file were blocked. Without the two
+handlers, a page could still open other apps and start a download. `folderUrl` has to end with a slash.
 
-**This loses content without an error if you print only `Preview.html`:**
+**This loses content without an error:**
 
-- **Excel with several sheets.** `Preview.html` then is only a frame with tabs. Of two sheets with 200 rows each, almost
-  nothing was in the PDF. Each sheet is a file of its own. The plist lists them under `Attachments` as `…/Sheet0.html`,
-  `…/Sheet1.html`, and `DumpedAttachmentFileName` is the name on disk, which changes each time. Print each one and join the
-  PDFs. Hidden sheets aren't in there, which is right.
+- **Excel with several sheets**, if you print only `Preview.html`. It then is only a frame with tabs. Of two sheets with 200
+  rows each, almost nothing was in the PDF. Each sheet is a file of its own. The plist lists them under `Attachments` as
+  `…/Sheet0.html`, `…/Sheet1.html`, and `DumpedAttachmentFileName` is the name on disk, which changes each time. Print each
+  one and join the PDFs. Hidden sheets aren't in there, which is right.
 - **Excel with wide tables.** Columns that don't fit are cut off. Make the page as wide as the table. Its width in pixels is
   in the `viewport` line of each sheet, 96 to an inch.
-- **Word.** All the text is there, but a landscape document with a page break came out as one portrait page. For contracts
-  the pages matter, so don't use this as the main way for `.docx`. See below.
+- **Word.** Footnotes and endnotes are missing, without a mark. A landscape document with a page break came out as one
+  portrait page. For contracts that matters, so don't use this as the main way for `.docx`. See below.
+- **`.rtf` and `.odt`.** `textutil` drops headers, footers and footnotes.
 - **TIFF with several pages.** `sips -s format pdf` only takes the first page. `tiffutil -extract 0`, `1` and so on gives the
   single pages.
+- **Damaged files.** Quick Look opens a damaged `.xlsx` without an error, with rows or a whole sheet missing. Test zip files
+  first: `unzip -tq <file>` ends with 2 if a part is damaged.
+
+If a file has parts that get lost, say so when it opens.
 
 Other things to know:
 
 - For slides, the plist has the page size in `Width` and `Height`. Hidden slides and speaker notes are left out.
 - `qlmanage` gives no HTML for `.rtf`, `.txt` and `.html`, and crashes on `.md`. `textutil -convert html` does `.rtf`, `.txt`
-  and `.odt`. Print `.html` as it is in the locked window. Use a library for `.md`.
-- `sips -s format jpeg` reads a `.heic` photo.
+  and `.odt`. Use a library for `.md`.
+- **Clean `.html` before you print it**, for example with `dompurify`. Take out `<link>`, `<meta>`, `<base>`, `<iframe>`,
+  `<object>` and `<embed>`, and add your own `<meta charset="utf-8">`. Even with scripts off, a `<link>` can look up a name on
+  the internet, which tells its author that the file was opened.
+- **`textutil` shows hidden text**, and in `.rtf` also text that was deleted with tracked changes, as if it were normal text.
+  Take out what is marked `\v` or `\deleted` in `.rtf`, and `text:display="none"` in `.odt`, before it gets the file.
+- **`sips` writes over the file it is given** unless you use `--out`. `sips -s format jpeg <copy> --out <new file>` reads a
+  `.heic` photo. Always give it a copy.
+- **Photos keep the place where they were taken.** The picture importer puts it into the PDF. Pass `stripJpegApp1(bytes)` to
+  `embedJpg()` in `src/features/convert/images.ts`. That helps `.jpg` files too, which have this problem today.
 - **The PDF gets a wrong title**, such as `Preview.html` or the full path of the temporary file, and InkPad keeps it when it
   saves. Set it to the name of the original, as `imagesToPdf()` does.
 - **The same file has to give the same PDF every time.** Recovery finds unsaved changes by a hash of the PDF
   (`src/features/home/recovery.ts`), but Chromium and pdf-lib write the time into it. Take out `CreationDate` and `ModDate`.
   Pictures have this problem today.
-- `qlmanage` is a tool for developers, so Apple may change it. It can hang: end it after a time limit.
+- **Don't trust exit codes.** `qlmanage`, `textutil` and `sips` ended with 0 for damaged and protected files too. Check that
+  the result is there and can be read.
+- **Put one time limit on the whole conversion**, also on `loadFile` and `printToPDF`. A `.docx` of 70 KB can unpack to 20 MB
+  and print for more than a minute. Add up the unpacked sizes first (`originalSize` in the `filter` of `fflate`), and refuse
+  what is too large.
+- `qlmanage` is a tool for developers, so Apple may change it.
 - Not tried: `.ppt`, `.xls`, Pages, Numbers and Keynote files, large or complicated documents, macOS 13 to 26, and Intel.
 - iPad apps and apps from the Mac App Store can't start such tools. Keep the conversion behind one interface.
 
@@ -118,9 +144,11 @@ documents before you decide.
 - `ignoreLastRenderedPageBreak: false`, or only the breaks that the author put in by hand count.
 - `useBase64URL: true`, or pictures and fonts are `blob:` addresses that the locked window can't load.
 - `inWrapper: false`, or there is a grey frame.
+- `renderAltChunks: false`, or HTML parts of the file end up in a frame, uncleaned.
 - Give each section an `@page` rule with its size, or everything is printed on portrait Letter paper.
 - It needs a page with scripts. InkPad's own window will do, because its content policy stops scripts and remote pictures of
-  the document. Then print the finished HTML in the locked window.
+  the document. Don't loosen that policy in `index.html`: this window can read and write any file. Then print the finished
+  HTML in the locked window.
 
 ## Website, Windows and Linux
 
