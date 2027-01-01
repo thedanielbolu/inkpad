@@ -306,6 +306,9 @@ export function isCommentObj(o: Obj, typeIsComment: boolean | undefined): boolea
   return !!typeIsComment || !!(o.comment && String(o.comment).trim()) || !!(Array.isArray(o.replies) && o.replies.length);
 }
 
+/** Takes the comment off an object that is something else, such as a text box. */
+export const NO_THREAD = { comment: undefined, replies: undefined, status: undefined, statusBy: undefined, statusAt: undefined };
+
 /** Objects whose status (resolve/reopen) and replies this feature writes to the PDF. */
 export const OWN_TYPES = new Set(['note', 'stamp']);
 
@@ -414,6 +417,14 @@ export function entriesFromAnnots(annots: RawAnnot[], page: { id: string; index:
     e.haystack = makeHaystack(e);
   }
   return top;
+}
+
+/** The replies to a comment as notes. That is what they are in the file once the comment itself is gone. */
+export function repliesAsNotes(e: CommentEntry): CommentEntry[] {
+  return e.replies.map((r, i) => {
+    const note: CommentEntry = { ...e, ...r, created: r.date, key: `${e.key}:${i}`, type: 'Text', typeLabel: 'Note', title: 'Note', replies: [], status: 'open', stateLabel: undefined, color: null };
+    return { ...note, haystack: makeHaystack(note) };
+  });
 }
 
 /** Plain-text summary of comments (for "Export comment summary"). */

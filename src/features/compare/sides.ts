@@ -87,7 +87,7 @@ export async function renderPage(app: App, p: PageRef, canvas: HTMLCanvasElement
   signal?.addEventListener('abort', onAbort);
   try {
     const leaveOut = p.pageId ? app.removedAnnotations : undefined;
-    const operationsFilter = leaveOut && (await withoutAnnotations(page, leaveOut));
+    const operationsFilter = leaveOut && (await withoutAnnotations(p.src, p.index, leaveOut));
     if (signal?.aborted) return false;
     task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, background: 'white', operationsFilter } as any);
     await task.promise;

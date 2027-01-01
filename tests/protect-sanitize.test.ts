@@ -51,7 +51,8 @@ async function contract(list: ReturnType<typeof comment>[], tagged = false) {
   for (const { Subtype, extra, draw } of list) {
     const dict: Dict = { Subtype, Contents: PDFString.of(SAID), T: PDFString.of('Grace'), C: [1, 1, 0], ...extra };
     if (draw) dict.AP = { N: ctx.register(ctx.stream(draw, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 20], Resources: { Font: { F0: font.ref } } })) };
-    if (extra.IRT) dict.IRT = notes[0]; // a reply to the first one
+    // A reply, or its window, belongs to the link, to the field or to the first comment.
+    for (const key of ['IRT', 'Parent']) if (extra[key]) dict[key] = { link, field: widget }[extra[key] as string] ?? notes[0];
     if (Subtype === 'FileAttachment') dict.FS = { Type: 'Filespec', F: PDFString.of('costs.txt'), EF: { F: ctx.register(ctx.stream(FILE, { Type: 'EmbeddedFile' })) } };
     const ref = add(dict);
     (ctx.lookup(ref) as PDFDict).set(N('Popup'), add({ Subtype: 'Popup', Parent: ref, Contents: PDFString.of(SAID) }));
@@ -199,6 +200,7 @@ describe('removing hidden information from a PDF with comments from another app'
     ['drawings on layers', [1, 2, 3].map((i) => comment('Ink', { InkList: [[80, 700, 160, 710]], ...onLayer(`Review ${i}`) }))],
     ['an attached file', [attached]],
     ['many of them', Array.from({ length: 40 }, () => highlight)],
+    ['what is written about the link and the field', [comment('Text', { IRT: 'link' }), comment('FreeText', { IRT: 'link', RT: 'Group' }), comment('Highlight', { IRT: 'field' }), comment('Popup', { Parent: 'field' }, '')]],
   ])('keeps the text, the form and the link, and removes %s', async (_what, list) => {
     await open(await contract(list));
     await removeHidden();
@@ -212,6 +214,15 @@ describe('removing hidden information from a PDF with comments from another app'
     await app.appendFile({ name: 'annex.pdf', bytes: await contract([highlight]) });
     addNote();
     expect(await removeHidden()).toMatchObject({ 'Comments and markups': '5 found', 'Attached files': '1 found' });
+  });
+
+  it('counts those on the pages that are there, and on a copied page again', async () => {
+    await open(await contract([highlight, attached]));
+    app.store.duplicatePages([app.store.pages[0].id]);
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': '4 found', 'Attached files': '2 found' });
+    app.store.undo();
+    app.store.removePages([app.store.pages[0].id, app.store.pages[1].id]);
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': 'none found', 'Attached files': 'none found' });
   });
 
   it('says so when there are none', async () => {

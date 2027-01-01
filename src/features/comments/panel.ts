@@ -19,6 +19,7 @@ import {
   makeHaystack,
   objText,
   relTime,
+  repliesAsNotes,
   sortEntries,
   type CommentEntry,
   type RawAnnot,
@@ -149,10 +150,15 @@ export class CommentsPanel {
     }
     // Re-index document entries to the current page order, without the ones that were taken off.
     const pageIndex = new Map(app.store.pages.map((p, i) => [p.id, i]));
+    const removed = app.removedAnnotations;
     const doc: CommentEntry[] = [];
     for (const [pid, list] of this.docEntries) {
       const i = pageIndex.get(pid);
-      if (i !== undefined) for (const e of list) if (!app.removedAnnotations?.(e.type)) doc.push({ ...e, pageIndex: i });
+      if (i === undefined) continue;
+      for (const e of list) {
+        const left = !removed?.(e.type) ? [e] : removed('Text') ? [] : repliesAsNotes(e);
+        for (const c of left) doc.push({ ...c, pageIndex: i });
+      }
     }
     const all = [...this.objEntries(), ...doc];
     const shown = sortEntries(filterEntries(all, { q: this.q, status: this.status }), this.sort);

@@ -18,8 +18,6 @@ interface Thumb {
   label: HTMLElement;
   /** `${src}:${index}` the canvas shows, '' when not rendered. */
   drawn: string;
-  /** In view, or close to it. */
-  visible: boolean;
 }
 
 export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
@@ -42,10 +40,13 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       const id = (e.target as HTMLElement).dataset.pageId!;
-      const t = thumbs.get(id);
-      if (t) t.visible = e.isIntersecting;
       if (e.isIntersecting) pending.add(id);
-      else pending.delete(id);
+      else {
+        pending.delete(id);
+        // An old picture must not show for a moment once the page is in view again.
+        const t = thumbs.get(id);
+        if (t && !t.drawn) t.canvas.width = t.canvas.height = 0;
+      }
     }
     void pump();
   }, { root: el, rootMargin: '400px 0px' });
@@ -88,7 +89,7 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
     }
   }
 
-  /** Queue the visible thumbnails that still need drawing. */
+  /** Look at the thumbnails that need drawing again: queue those in view, empty the others. */
   function requeue() {
     for (const t of thumbs.values()) if (!t.drawn) {
       io.unobserve(t.el);
@@ -123,7 +124,7 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
     const frame = h('div', { class: 'navigate-thumb-frame' }, canvas);
     const label = h('span', { class: 'navigate-thumb-label' });
     const b = h('button', { class: 'navigate-thumb', type: 'button', role: 'option', tabIndex: -1, dataset: { pageId: page.id } }, frame, label);
-    return { page, el: b, frame, canvas, label, drawn: '', visible: false };
+    return { page, el: b, frame, canvas, label, drawn: '' };
   }
 
   function rebuild() {
@@ -291,10 +292,7 @@ export function mountThumbnails(el: HTMLElement, app: App, labels: PageLabels) {
   });
   app.on('annotations', () => {
     docGen++; // the one being drawn is out of date as well
-    for (const t of thumbs.values()) {
-      t.drawn = '';
-      if (!t.visible) t.canvas.width = t.canvas.height = 0; // the old picture would show for a moment once it is
-    }
+    for (const t of thumbs.values()) t.drawn = '';
     requeue();
   });
   app.viewer?.on('page', () => markCurrent(true));

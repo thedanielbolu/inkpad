@@ -26,6 +26,8 @@ export function bucketPx(cssSize: number, dpr = globalThis.devicePixelRatio || 1
 }
 
 export class Thumbs {
+  /** Goes up when pages look different. Pictures from before that don't count. */
+  private look = 0;
   private cache = new Map<string, Entry>();
   private queue: Job[] = [];
   private running = new Map<string, Job>();
@@ -34,7 +36,7 @@ export class Thumbs {
   constructor(private app: App) {}
 
   key(p: Page) {
-    return `${p.src}:${p.index}`;
+    return `${p.src}:${p.index}:${this.look}`;
   }
 
   /** Best cached URL for a page (any resolution), or null. */
@@ -89,7 +91,7 @@ export class Thumbs {
       if (!ok || gen !== this.gen) return;
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.86));
       canvas.width = canvas.height = 0;
-      if (!blob || gen !== this.gen) return;
+      if (!blob || gen !== this.gen || job.key !== this.key(job.page)) return; // or the pages look different by now
       const url = URL.createObjectURL(blob);
       const old = this.cache.get(job.key);
       this.cache.set(job.key, { url, px: job.px });
@@ -98,21 +100,24 @@ export class Thumbs {
     } catch (err) {
       console.warn('[inkpad] organize: thumbnail failed', err);
     } finally {
-      // After clear(), the same page can be running again.
-      if (gen === this.gen) {
-        this.running.delete(job.key);
-        this.pump();
-      }
+      this.running.delete(job.key);
+      if (gen === this.gen) this.pump();
     }
   }
 
-  /** Forget everything (document closed or replaced, or its pages look different). */
+  /** The pages look different now. What is being drawn is finished, but not used. */
+  renew() {
+    this.look++;
+    this.queue = [];
+    for (const e of this.cache.values()) URL.revokeObjectURL(e.url);
+    this.cache.clear();
+  }
+
+  /** Forget everything (document closed or replaced). */
   clear() {
     this.gen++;
     for (const j of this.running.values()) j.abort?.abort();
     this.running.clear();
-    this.queue = [];
-    for (const e of this.cache.values()) URL.revokeObjectURL(e.url);
-    this.cache.clear();
+    this.renew();
   }
 }

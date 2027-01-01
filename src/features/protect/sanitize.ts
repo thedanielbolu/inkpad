@@ -12,8 +12,9 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef } from 'pdf-lib';
 import type { App } from '../../core/app';
 import type { ExportOptions } from '../../core/export';
-import { getPdfPage } from '../../core/pdf';
+import { allAnnotations } from '../../core/pdf';
 import { h } from '../../core/ui';
+import { isCommentObj, NO_THREAD } from '../comments/model';
 import { pageHasApplied } from './redact';
 
 export interface SanitizeOptions {
@@ -149,12 +150,13 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     const annots = lookupArray(pdf, page.get(N('Annots')));
     if (!annots) continue;
     const keep: PDFObject[] = [];
-    const kept = new Set<PDFObject>();
+    const own = new Set<PDFObject>();
     const isOurs = (d: PDFDict) => {
       const nm = annotName(d);
       return !!nm && (keepNames.has(nm) || keepNames.has(nm.split('-')[0]));
     };
-    // Parents first, so popups and replies can follow the annotation they belong to.
+    // Parents first, so popups and replies can follow the comment of ours that they belong to. Links and fields stay
+    // as well, but what another app wrote about one goes.
     const list = annots.asArray().map((a) => ({ a, d: lookupDict(pdf, a) }));
     list.sort((x, y) => Number(!!x.d?.get(N('Parent')) || !!x.d?.get(N('IRT'))) - Number(!!y.d?.get(N('Parent')) || !!y.d?.get(N('IRT'))));
     for (const { a, d } of list) {
@@ -162,7 +164,7 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
       const sub = d.get(N('Subtype'));
       const st = sub instanceof PDFName ? sub.decodeText() : '';
       const parent = d.get(N('Parent')) || d.get(N('IRT'));
-      const ours = isOurs(d) || (!!parent && kept.has(parent));
+      const ours = isOurs(d) || (!!parent && own.has(parent));
       if ((isComment(st) && o.comments && !ours) || (isAttachment(st) && o.attachments)) {
         gone.add(a);
         continue;
@@ -172,7 +174,7 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
         if (actionIsBad(pdf, d.get(N('A')))) d.delete(N('A'));
       }
       keep.push(a);
-      kept.add(a);
+      if (ours) own.add(a);
     }
     if (keep.length !== annots.size()) {
       if (keep.length) page.set(N('Annots'), pdf.context.obj(keep));
@@ -257,7 +259,7 @@ interface Found {
 async function scan(app: App): Promise<Partial<Found>> {
   const id = app.store.primarySourceId;
   const found: Partial<Found> = {};
-  found.comments = app.store.allObjs().filter((o) => app.registry.objectTypes.get(o.type)?.isComment).length;
+  found.comments = app.store.allObjs().filter((o) => isCommentObj(o, app.registry.objectTypes.get(o.type)?.isComment)).length;
   if (!id) return found;
   const pdf = app.store.source(id).pdf;
   const settle = <T,>(p: Promise<T>) => p.catch(() => null);
@@ -275,10 +277,16 @@ async function scan(app: App): Promise<Partial<Found>> {
   const count = (items: any[] | null | undefined): number => (items || []).reduce((n, it) => n + 1 + count(it.items), 0);
   found.bookmarks = count(outline as any[]);
   // Comments that are already in the files, hidden ones too. Their windows and replies don't count on their own.
-  const pages = await Promise.all(app.store.pages.map((p) => settle(getPdfPage(app.store.source(p.src), p.index).then((pg) => pg.getAnnotations({ intent: 'any' })))));
-  const inFiles = pages.flatMap((a) => a ?? []).filter((a) => a.subtype !== 'Popup' && !a.inReplyTo);
-  found.comments += inFiles.filter((a) => isComment(a.subtype)).length;
-  found.attachments += inFiles.filter((a) => isAttachment(a.subtype)).length;
+  for (const src of new Set(app.store.pages.map((p) => p.src))) {
+    // How often each page is in the document. What is on a copied page counts again.
+    const times = new Map<number, number>();
+    for (const p of app.store.pages) if (p.src === src) times.set(p.index, (times.get(p.index) ?? 0) + 1);
+    for (const a of (await settle(allAnnotations(app.store.source(src).pdf, [...times.keys()]))) ?? []) {
+      if (a.subtype === 'Popup' || a.inReplyTo) continue;
+      if (isComment(a.subtype)) found.comments += times.get(a.pageIndex)!;
+      if (isAttachment(a.subtype)) found.attachments += times.get(a.pageIndex)!;
+    }
+  }
   return found;
 }
 
@@ -324,6 +332,8 @@ export async function openSanitize(app: App) {
   app.store.transact('Remove hidden information', (s) => {
     s.extras.protect = { ...(s.extras.protect || {}), sanitize: opts };
     if (commentIds.size) for (const p of s.pages) p.objs = p.objs.filter((o) => !commentIds.has(o.id));
+    // What was written about a text box, a white-out or another object goes, and the object stays.
+    if (opts.comments) for (const p of s.pages) for (const o of p.objs) if (isCommentObj(o, false)) Object.assign(o, NO_THREAD);
   }, { meta: true, pages: 'all' });
   if (commentIds.size) app.store.select(app.store.selection.filter((id) => !commentIds.has(id)));
   const what = keys.filter((k) => opts[k]).map((k) => SANITIZE_LABELS[k].label.toLowerCase());

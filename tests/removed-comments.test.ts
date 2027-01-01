@@ -3,12 +3,13 @@
  * pdf-lib and pdf.js. There is no canvas here, so pdf.js only says what it would draw, and each canvas remembers that.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PDFDocument, PDFString, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
 import { installBuiltins } from '../src/core/builtins';
-import { loadPdf, pdfjs, type PDFPageProxy } from '../src/core/pdf';
+import { loadPdf, pdfjs, type PDFDocumentProxy, type PDFPageProxy } from '../src/core/pdf';
 import comments from '../src/features/comments';
 import compare from '../src/features/compare';
+import edit from '../src/features/edit';
 import forms from '../src/features/forms';
 import navigate from '../src/features/navigate';
 import organize from '../src/features/organize';
@@ -59,7 +60,10 @@ let drawn = 0;
 let hold: Promise<void> | null = null;
 let held = 0;
 
-/** What pdf.js is doing with a page. In one process, it would mix up the comments if it read them twice at a time. */
+/**
+ * What pdf.js is doing with a page. When it reads a page twice at a time, it can mix up the comments. In the app that is
+ * rare, and has nothing to do with removing them (HANDOFF.md, Known problems). In one process it happens every time.
+ */
 const busy = new WeakMap<PDFPageProxy, Promise<unknown>>();
 function inTurn<T>(page: PDFPageProxy, read: () => Promise<T>) {
   const done = (busy.get(page) ?? Promise.resolve()).then(read, read);
@@ -102,25 +106,28 @@ function pixels(canvas: HTMLCanvasElement, width: number, height: number) {
   return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(shade) };
 }
 
-/** Pages that are out of view everywhere, and everything that watches what is in view. */
-const away = new Set<string>();
+/** Whether a page is out of view, in all places, and everything that watches what is in view. */
+let away = (_id: string) => false;
 const watchers = new Set<{ see(): void }>();
 /** Take pages out of view, and bring all others back. */
 function scrollAwayFrom(...ids: string[]) {
-  away.clear();
-  ids.forEach((id) => away.add(id));
+  away = (id) => ids.includes(id);
   watchers.forEach((w) => w.see());
 }
 
 let app: App;
 let disk: Uint8Array | null;
+/** What all pages and all documents of pdf.js have in common. */
 let proxy: PDFPageProxy;
+let documents: PDFDocumentProxy;
 
 beforeAll(async () => {
   // pdf.js runs in this process, since there are no workers here.
   // @ts-expect-error the worker build ships no type declarations
   (globalThis as any).pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
-  proxy = Object.getPrototypeOf(await (await loadPdf(await contract())).getPage(1));
+  const pdf = await loadPdf(await contract());
+  documents = Object.getPrototypeOf(pdf);
+  proxy = Object.getPrototypeOf(await pdf.getPage(1));
   Object.assign(URL, { createObjectURL: (b: any) => `blob:${b.words.join()}`, revokeObjectURL() {} });
 });
 afterAll(() => {
@@ -135,7 +142,7 @@ beforeEach(() => {
       watchers.add(this);
     }
     see(els: Iterable<HTMLElement> = this.els) {
-      const entries = [...els].map((target) => ({ target, isIntersecting: !away.has((target.dataset.pageId ?? target.dataset.id)!) }));
+      const entries = [...els].map((target) => ({ target, isIntersecting: !away((target.dataset.pageId ?? target.dataset.id)!) }));
       queueMicrotask(() => this.notify(entries.filter((e) => this.els.has(e.target))));
     }
     observe(el: HTMLElement) {
@@ -168,7 +175,7 @@ beforeEach(() => {
   });
   drawn = held = 0;
   hold = disk = null;
-  away.clear();
+  away = () => false;
   watchers.clear();
 
   app = new App();
@@ -208,6 +215,13 @@ const screen = () => ({
   organize: find('.organize-img').map((img) => img.getAttribute('src')?.replace('blob:', '').split(',') ?? []),
   list: find('.comments-card-title').map((el) => el.textContent),
 });
+
+/** The kinds of annotations that a file has. */
+async function kinds(bytes: Uint8Array) {
+  const pdf = await PDFDocument.load(bytes);
+  const annots = pdf.getPages().flatMap((p) => p.node.Annots()?.asArray() ?? []);
+  return annots.map((ref) => String((pdf.context.lookup(ref) as PDFDict).get(PDFName.of('Subtype')))).sort();
+}
 
 const soon = <T>(check: () => T) => vi.waitFor(check, { timeout: 8000, interval: 20 });
 
@@ -249,8 +263,6 @@ async function removeHidden(only?: string[], button = 'Remove') {
   await done;
 }
 
-const pause = () => new Promise((done) => setTimeout(done, 100));
-
 /** Stop every drawing before it is finished, take some steps, then let them all go on. */
 async function duringDrawing(...steps: [step: () => Promise<unknown>, starts: number][]) {
   let go!: () => void;
@@ -261,6 +273,8 @@ async function duringDrawing(...steps: [step: () => Promise<unknown>, starts: nu
     // The next step comes when all of these drawings are under way.
     await soon(() => expect(held).toBe(starts));
   }
+  await new Promise((done) => setTimeout(done, 100));
+  expect(held).toBe(steps.at(-1)![1]); // and no others
   hold = null;
   go();
 }
@@ -292,14 +306,15 @@ describe('comments from another app', () => {
     await see([], []);
   });
 
-  it('leave no old picture behind on pages that are out of view', async () => {
+  it.each([true, false])('leave no old picture behind on pages that are out of view (known at the time: %s)', async (known) => {
     await open(await contract());
     await see(COMMENTS, ['Stamp']);
     const { id } = app.store.pages[1];
-    scrollAwayFrom(id);
+    if (known) scrollAwayFrom(id);
+    else away = (page) => page === id; // the browser reports it a moment later
     await removeHidden();
     const first = ['Page 1', 'Ada'];
-    await soon(() => expect(screen()).toMatchObject({ pages: [['Page 1'], []], sidebar: [first, []], organize: [first, []] }));
+    await soon(() => expect(screen()).toMatchObject({ sidebar: [first, []], organize: [first, []] }));
     scrollAwayFrom();
     await see([], []);
   });
@@ -320,12 +335,45 @@ describe('comments from another app', () => {
     await see([], []);
     expect(await app.save()).toBe(true);
     await see([], []);
-    const saved = await PDFDocument.load(disk!);
-    const kinds = saved.getPages().flatMap((p) => p.node.Annots()?.asArray() ?? []).map((ref) => String((saved.context.lookup(ref) as any).get((saved.context.obj('Subtype') as any))));
-    expect(kinds).toHaveLength(2);
+    expect(await kinds(disk!)).toEqual(['/Link', '/Widget']);
     // What is saved now shows the same when it is opened again.
     await open(disk!);
     await see([], []);
+  });
+
+  it('go together with what was written in InkPad about a white-out, which stays', async () => {
+    edit.install(app);
+    await open(await contract());
+    const cover = { id: 'cover', type: 'whiteout', x: 100, y: 80, w: 20, h: 20, color: '#ffffff' };
+    app.store.addObj(app.store.pages[0].id, { ...cover, comment: 'Hide the price', author: 'Grace', replies: [{ id: 'r1', author: 'Ada', text: 'Done', created: 1 }] });
+    const list = ['Highlight', 'Note', 'Attachment', 'White-out', 'Stamp'];
+    await soon(() => expect(screen().list).toEqual(list));
+    await removeHidden();
+    await soon(() => expect(screen().list).toEqual([]));
+    expect(app.store.obj('cover')).toMatchObject(cover);
+    expect(await app.save()).toBe(true);
+    expect(await kinds(disk!)).toEqual(['/Link', '/Widget']);
+    await undo();
+    await soon(() => expect(screen().list).toEqual(list));
+  });
+
+  it('leave the replies to an attached file in the list if only that is removed, because they are still in the file', async () => {
+    const pdf = await PDFDocument.load(await contract({ form: false }));
+    const { node } = pdf.getPage(0);
+    const attachment = node.Annots()!.asArray().at(-1)!;
+    node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [20, 100, 70, 120], F: 4, IRT: attachment, T: PDFString.of('Ada'), Contents: PDFString.of('See sheet 2') })));
+    await open(await pdf.save());
+    const list = () => find('.comments-card').map((card) => card.getAttribute('aria-label')!.replace('unknown author, ', '')).sort();
+    const others = ['Highlight by Grace, page 1', 'Note by page 1', 'Stamp by page 2'];
+    await soon(() => expect(list()).toEqual(['Attachment by page 1, 1 reply', ...others]));
+    await removeHidden(['Attached files']);
+    const left = ['Highlight by Grace, page 1', 'Note by Ada, page 1', 'Note by page 1', 'Stamp by page 2'];
+    await soon(() => expect(list()).toEqual(left));
+    expect(await app.save()).toBe(true);
+    await open(disk!);
+    await soon(() => expect(list()).toEqual(left));
+    await removeHidden();
+    await soon(() => expect(list()).toEqual([]));
   });
 
   it('show again in the next document', async () => {
@@ -378,10 +426,25 @@ describe('the form and the links', () => {
     expect((await PDFDocument.load(disk!)).getForm().getTextField('Name').getText()).toBe('Mary');
   });
 
+  it('show at once when a file is opened, and are drawn anew when InkPad knows the form', async () => {
+    const seen: string[][] = [];
+    app.viewer.on('rendered', (id) => id === app.store.pages[0].id && seen.push(pages()[0]));
+    // The form is found while the viewer and the sidebar draw the first page.
+    let find!: () => void;
+    const found = new Promise<void>((done) => (find = done));
+    const { getFieldObjects } = documents;
+    vi.spyOn(documents, 'getFieldObjects').mockImplementation(async function (this: PDFDocumentProxy) {
+      await found;
+      return getFieldObjects.call(this);
+    });
+    const bytes = await contract();
+    await duringDrawing([() => app.openFiles([file(bytes)]), 2], [async () => (find(), soon(() => expect(field()).toBeTruthy())), 0]);
+    await soon(() => expect(seen).toEqual([['Page 1', ...COMMENTS, 'Ada'], ['Page 1', 'Highlight', 'FileAttachment', 'Text']]));
+  });
+
   it('are there without the comments on a page that comes into view later', async () => {
-    const opened = app.openFiles([file(await contract())]);
-    app.store.once('change', () => app.store.pages.forEach((p) => away.add(p.id)));
-    await opened;
+    away = () => true;
+    await app.openFiles([file(await contract())]);
     await removeHidden();
     expect(pages()).toEqual([[], []]);
     scrollAwayFrom();
@@ -397,15 +460,18 @@ describe('a change that comes while pages are still being drawn', () => {
     await open(await contract());
     await see(COMMENTS, ['Stamp']);
     const { sidebar, organize } = screen();
-    // The viewer and the sidebar draw one page at a time, and Organize two. The sidebar finishes a page first.
-    await duringDrawing([removeHidden, 4], [undo, 3]);
+    // The viewer and the sidebar draw one page at a time, and Organize two. They finish those before they draw again, or
+    // pdf.js would have to read a page for two at once.
+    const shown: string[][] = [];
+    app.viewer.on('rendered', (id) => id === app.store.pages[0].id && shown.push(pages()[0]));
+    new MutationObserver(() => shown.push(screen().organize[0])).observe(find('.organize-img')[0], { attributeFilter: ['src'] });
+    const before = drawn;
+    await duringDrawing([removeHidden, 4], [undo, 0]);
+    await soon(() => expect(drawn - before).toBe(4 + 6)); // these four, then both pages in all three places
     await see(COMMENTS, ['Stamp']);
-    await duringDrawing(
-      [redo, 4],
-      // Nothing turns blank until the new pictures are ready.
-      [async () => (expect(screen()).toMatchObject({ sidebar, organize }), undo()), 3],
-      [redo, 3],
-    );
+    expect(shown.filter((words) => !words.includes('Highlight'))).toEqual([]); // not even for a moment
+    // Nothing turns blank until the new pictures are ready.
+    await duringDrawing([redo, 4], [async () => (expect(screen()).toMatchObject({ sidebar, organize }), undo()), 0], [redo, 0]);
     await see([], []);
   });
 
@@ -413,17 +479,21 @@ describe('a change that comes while pages are still being drawn', () => {
     await open(await contract());
     await removeHidden();
     await see([], []);
-    // The sidebar draws two new pages. While it asks pdf.js for their comments, another file is opened.
+    // The sidebar draws a page of another file. While it asks pdf.js about the comments there, the document is closed.
     let answer!: () => void;
-    const asked = new Promise<void>((done) => (answer = done));
+    let asked = 0;
+    const answered = new Promise<void>((done) => (answer = done));
     const ask = vi.mocked(proxy.getAnnotations).getMockImplementation()!;
     vi.mocked(proxy.getAnnotations).mockImplementation(async function (this: PDFPageProxy, ...args) {
       const all = await ask.apply(this, args);
-      await asked;
+      if (args[0]?.intent === 'print') {
+        asked++;
+        await answered;
+      }
       return all;
     });
-    app.store.duplicatePages(app.store.pages.map((p) => p.id));
-    await pause();
+    await app.appendFile(file(await contract({ form: false, name: 'Third' })));
+    await soon(() => expect(asked).toBeGreaterThan(0));
     app.store.markSaved();
     await app.openFiles([file(await contract({ name: 'Annex' }))]);
     answer();
@@ -467,10 +537,11 @@ describe('Compare', () => {
     await soon(() => expect(count()).toBe('No differences'));
     await soon(() => expect(sides()).toEqual([all('Page'), all('Page')]));
     // Also when it is still at it. Two rows and the search for differences draw then, besides the places behind.
+    // These three start over with the next step.
     const steps: string[] = [];
     const progress = () => ({ set: (_: number, text: string) => steps.push(text), close() {}, cancelled: false });
     Object.assign(app, { ui: { ...app.ui, progress } });
-    await duringDrawing([redo, 3 + 4], [undo, 3 + 3]);
+    await duringDrawing([redo, 3 + 4], [undo, 3]);
     await soon(() => expect(count()).toBe('No differences'));
     await soon(() => expect(sides()).toEqual([all('Page'), all('Page')]));
     expect(steps).toEqual(['Page 1 of 2', 'Page 1 of 2', 'Page 2 of 2']); // the first search stops where it is
