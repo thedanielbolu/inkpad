@@ -45,6 +45,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Claude | `fix/copied-pages-complete` | `src/core/copypages.ts`, `replaceRefs()` in `src/core/garbage.ts`, `mergeFiles()` in `src/features/organize/pdfgen.ts`, `tests/copypages.test.ts` | 2027-01-01 |
 
 ## Next up
 
