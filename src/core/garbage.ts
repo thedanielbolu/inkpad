@@ -74,7 +74,7 @@ export function refsIn(o: Value, key?: string): PDFRef[] {
 }
 
 /** The same object with other references. In a stream, only what comes before the data has any. */
-function replaceRefs(o: PDFInvalidObject, to: (ref: PDFRef) => PDFObject) {
+export function replaceRefs(o: PDFInvalidObject, to: (ref: PDFRef) => PDFObject) {
   const bytes = bytesOf(o);
   const text = latin1(bytes);
   const data = text.search(/>>\s*stream\b/);

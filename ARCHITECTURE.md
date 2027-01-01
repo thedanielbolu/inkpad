@@ -172,7 +172,8 @@ saved as images. So a hook that takes annotations out on purpose has to name the
 
 Copy pages with `copyPages` from `src/core/copypages.ts`, not with the function of pdf-lib. That one copies the page a
 link leads to a second time, where no viewer finds it, and leaves the names of places behind. With `copyPages`, links
-lead to the pages that are in the file, and what is on a page that isn't in the file stays behind.
+lead to the pages that are in the file, and what is on a page that isn't in the file stays behind. If you load a
+file yourself, call `detachPages` on it first.
 
 pdf-lib writes every object it holds, so taking a page out of the document doesn't take it out of the file. When a page
 is missing, or was replaced by an image of it, `removeLeftovers` runs after the last `finalizeDoc` hook. It takes the
