@@ -94,6 +94,7 @@ const feature: Feature = {
       app.viewer.on('rendered', (id) => forms.onRendered(id));
       forms.applyHighlight();
     });
+    app.on('annotations', () => forms.showCanvasHosts());
     // The strip is rebuilt on these events: keep the toggle's pressed state.
     for (const ev of ['mode', 'tool', 'registry'] as const) app.on(ev, () => forms.applyHighlight());
     app.store.on('doc', () => {

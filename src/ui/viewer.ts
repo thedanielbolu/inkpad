@@ -7,7 +7,7 @@
  */
 import type { App } from '../core/app';
 import { Emitter } from '../core/events';
-import { getPdfPage, pdfjs } from '../core/pdf';
+import { getPdfPage, pdfjs, withoutAnnotations } from '../core/pdf';
 import type { Handle, MenuItem, ObjectType, RenderCtx, ToolEvent } from '../core/registry';
 import { moveObjPoints } from '../core/store';
 import type { Obj, Page, Rect } from '../core/types';
@@ -33,6 +33,8 @@ export interface PageView {
   textScale: number;
   renderCtl: AbortController | null;
   layerScale: number;
+  /** Goes up when the page has to look different (`rerender`). A drawing from before that is out of date. */
+  look: number;
 }
 
 export interface ViewerEvents {
@@ -136,6 +138,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     });
     st.on('selection', () => this.views.forEach((pv) => pv.visible && this.refreshObjects(pv.id)));
     app.on('tool', () => this.updateToolClass());
+    app.on('annotations', () => this.rerender());
 
     new ResizeObserver(debounce(() => this.layout(), 60)).observe(this.el);
     this.el.addEventListener('scroll', throttleRaf(() => this.look()), { passive: true });
@@ -245,7 +248,7 @@ export class Viewer extends Emitter<ViewerEvents> {
     const objLayer = h('div', { class: 'pv-objs' });
     const inner = h('div', { class: 'pv-inner' }, canvas, textLayer, objLayer);
     const el = h('div', { class: 'pv', dataset: { pageId: page.id } }, inner);
-    const pv: PageView = { id: page.id, page, el, inner, canvas, textLayer, objLayer, layers: new Map(), scale: this.scale, visible: false, renderedScale: 0, textScale: 0, renderCtl: null, layerScale: 0 };
+    const pv: PageView = { id: page.id, page, el, inner, canvas, textLayer, objLayer, layers: new Map(), scale: this.scale, visible: false, renderedScale: 0, textScale: 0, renderCtl: null, layerScale: 0, look: 0 };
     textLayer.style.zIndex = '20';
     objLayer.style.zIndex = '40';
     for (const layer of this.app.registry.pageLayers) {
@@ -406,6 +409,7 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   private async renderView(pv: PageView, signal: AbortSignal) {
     const scale = this.scale;
+    const { look } = pv;
     const stale = () => signal.aborted || this.scale !== scale;
     const src = this.app.store.source(pv.page.src);
     const page = await getPdfPage(src, pv.page.index);
@@ -420,25 +424,31 @@ export class Viewer extends Emitter<ViewerEvents> {
       canvas.height = Math.max(1, Math.floor(viewport.height));
       let extra: Record<string, any> = {};
       for (const fn of this.app.registry.renderParams) Object.assign(extra, fn(pv) || {});
-      const task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, ...extra } as any);
-      const cancel = () => task.cancel();
+      let task: ReturnType<typeof page.render> | undefined;
+      const cancel = () => task?.cancel();
       signal.addEventListener('abort', cancel, { once: true });
       try {
+        const { removedAnnotations } = this.app;
+        if (removedAnnotations) extra.operationsFilter = await withoutAnnotations(src, pv.page.index, removedAnnotations);
+        if (stale()) return;
+        task = page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE, ...extra } as any);
         await task.promise;
-        if (stale()) {
+        // One that is out of date by now only shows if the page is still blank, and the page is drawn again.
+        const current = pv.look === look;
+        if (stale() || (!current && pv.canvas.width)) {
           canvas.width = canvas.height = 0;
         } else {
           pv.canvas.replaceWith(canvas);
           pv.canvas.width = pv.canvas.height = 0;
           pv.canvas = canvas;
-          pv.renderedScale = scale;
+          if (current) pv.renderedScale = scale;
           this.emit('rendered', pv.id);
         }
       } catch (err: any) {
         canvas.width = canvas.height = 0;
         if (stale() || err?.name === 'RenderingCancelledException') return;
         console.error('[inkpad] render failed', err);
-        pv.renderedScale = scale; // do not loop forever
+        if (pv.look === look) pv.renderedScale = scale; // do not loop forever
       } finally {
         signal.removeEventListener('abort', cancel);
       }
@@ -463,7 +473,13 @@ export class Viewer extends Emitter<ViewerEvents> {
 
   /** Force pages to re-render their canvas (e.g. after form values change). */
   rerender(pageIds?: string[]) {
-    for (const pv of this.views.values()) if (!pageIds || pageIds.includes(pv.id)) pv.renderedScale = 0;
+    for (const pv of this.views.values()) {
+      if (pageIds && !pageIds.includes(pv.id)) continue;
+      pv.renderedScale = 0;
+      // Don't stop a drawing that is under way. pdf.js would read on for a moment, and the next one could lose a part of the
+      // comments on the page (see `allAnnotations`).
+      pv.look++;
+    }
     this.scheduleRender();
   }
 

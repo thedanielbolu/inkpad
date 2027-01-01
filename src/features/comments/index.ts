@@ -5,6 +5,7 @@
  */
 import { MessageSquarePlus, MessagesSquare, StickyNote, Stamp } from 'lucide-static';
 import type { App } from '../../core/app';
+import { ownAnnotations } from '../../core/export';
 import type { Feature, MenuItem, ObjectType, PropSpec } from '../../core/registry';
 import type { Obj } from '../../core/types';
 import { emitObject } from './annot';
@@ -98,7 +99,10 @@ async function exportForeignComments(app: App, ctx: Parameters<NonNullable<impor
     return t && !t.isComment && ((o.comment && String(o.comment).trim()) || (Array.isArray(o.replies) && o.replies.length));
   });
   if (!objs.length) return;
-  const matched = attachThreadsByName(objs, ctx);
+  // An annotation of the opened file can have the name of an object, if the file was saved with InkPad before. If such
+  // ones are to be removed, a thread on it would be lost.
+  const own = ownAnnotations(ctx.out);
+  const matched = attachThreadsByName(objs, ctx, (ref, subtype) => !own.has(ref) && !!ctx.opts.removedAnnotations?.(subtype));
   for (const o of objs) {
     if (matched.has(o.id)) continue;
     // No annotation of its own: attach a sticky note at the object's top-right corner.

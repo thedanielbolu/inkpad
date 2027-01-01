@@ -175,7 +175,7 @@ describe('sanitize and clean-up', () => {
     // Reload so the attachment is a real part of the file (pdf-lib embeds attachments on save).
     const src = await PDFDocument.load(await pdf.save({ useObjectStreams: false }));
     expect(new TextDecoder('latin1').decode(await src.save({ useObjectStreams: false }))).toContain('EmbeddedFiles');
-    sanitizePdf(src, { metadata: true, attachments: true, scripts: true, comments: true, bookmarks: true }, new Set(['obj1']));
+    sanitizePdf(src, { metadata: true, attachments: true, scripts: true, comments: true, bookmarks: true }, new Set([mine]));
     collectGarbage(src);
     const bytes = await src.save({ useObjectStreams: false });
     const text = new TextDecoder('latin1').decode(bytes);

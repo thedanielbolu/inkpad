@@ -54,7 +54,7 @@ export async function detectCrop(app: App, page: Page): Promise<Rect | null> {
   const scale = Math.min(1.5, 1600 / Math.max(page.w, page.h));
   const canvas = document.createElement('canvas');
   try {
-    const ok = await renderToCanvas(app.store.source(page.src), page.index, canvas, scale);
+    const ok = await renderToCanvas(app.store.source(page.src), page.index, canvas, scale, { leaveOut: app.removedAnnotations });
     if (!ok) return null;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;

@@ -20,6 +20,7 @@ import {
   objText,
   relTime,
   sortEntries,
+  withoutRemoved,
   type CommentEntry,
   type RawAnnot,
   type SortKey,
@@ -61,6 +62,12 @@ export function entryFromObj(app: App, page: Page, pageIndex: number, o: Obj): C
   return e;
 }
 
+/** What a page of an opened file has, and how to get from its coordinates to those on screen. */
+interface PageAnnots {
+  raw: RawAnnot[];
+  toDisplay: (r: number[]) => Rect;
+}
+
 export class CommentsPanel {
   private el!: HTMLElement;
   private list!: HTMLElement;
@@ -70,7 +77,7 @@ export class CommentsPanel {
   private status: '' | 'open' | 'resolved' = '';
   private sort: SortKey = 'page';
   private dirty = true;
-  private docEntries = new Map<string, CommentEntry[]>();
+  private docAnnots = new Map<string, PageAnnots>();
   private docLoading = false;
   private docGen = 0;
   private schedule = debounce(() => this.render(), 120);
@@ -106,7 +113,7 @@ export class CommentsPanel {
     app.store.on('selection', () => this.markSelection());
     app.store.on('doc', () => {
       this.docGen++;
-      this.docEntries.clear();
+      this.docAnnots.clear();
       this.invalidate();
     });
     this.list.addEventListener('keydown', (e) => this.onKey(e));
@@ -147,12 +154,12 @@ export class CommentsPanel {
       this.list.replaceChildren(h('p', { class: 'comments-empty' }, 'Open a PDF to see its comments.'));
       return;
     }
-    // Re-index document entries to the current page order.
+    // Those already in the files, in the current page order and without the ones that were taken off.
     const pageIndex = new Map(app.store.pages.map((p, i) => [p.id, i]));
     const doc: CommentEntry[] = [];
-    for (const [pid, list] of this.docEntries) {
-      const i = pageIndex.get(pid);
-      if (i !== undefined) for (const e of list) doc.push({ ...e, pageIndex: i });
+    for (const [id, { raw, toDisplay }] of this.docAnnots) {
+      const index = pageIndex.get(id);
+      if (index !== undefined) doc.push(...entriesFromAnnots(withoutRemoved(raw, app.removedAnnotations), { id, index }, toDisplay));
     }
     const all = [...this.objEntries(), ...doc];
     const shown = sortEntries(filterEntries(all, { q: this.q, status: this.status }), this.sort);
@@ -253,10 +260,10 @@ export class CommentsPanel {
       for (let i = 0; i < pages.length; i++) {
         if (gen !== this.docGen) return;
         const p = pages[i];
-        if (this.docEntries.has(p.id)) continue;
-        const list = await this.pageDocEntries(p).catch(() => []);
-        this.docEntries.set(p.id, list);
-        if (list.length) found = true;
+        if (this.docAnnots.has(p.id)) continue;
+        const list = await this.pageAnnots(p).catch(() => ({ raw: [], toDisplay: () => ({ x: 0, y: 0, w: 0, h: 0 }) }));
+        this.docAnnots.set(p.id, list);
+        if (list.raw.length) found = true;
         if (i % 8 === 7) {
           if (found) this.invalidate(), (found = false);
           await nextFrame();
@@ -268,18 +275,15 @@ export class CommentsPanel {
     }
   }
 
-  private async pageDocEntries(p: Page): Promise<CommentEntry[]> {
-    const src = this.app.store.source(p.src);
-    if (!src) return [];
-    const pg = await getPdfPage(src, p.index);
+  private async pageAnnots(p: Page): Promise<PageAnnots> {
+    const pg = await getPdfPage(this.app.store.source(p.src), p.index);
     const vp = pg.getViewport({ scale: 1 });
     const raw = (await pg.getAnnotations({ intent: 'display' })) as RawAnnot[];
-    if (!raw.length) return [];
     const toDisplay = (r: number[]): Rect => {
       const [x1, y1] = vp.convertToViewportPoint(r[0], r[1]);
       const [x2, y2] = vp.convertToViewportPoint(r[2], r[3]);
       return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
     };
-    return entriesFromAnnots(raw, { id: p.id, index: 0 }, toDisplay);
+    return { raw, toDisplay };
   }
 }

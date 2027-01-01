@@ -131,6 +131,12 @@ tool, two fingers scroll and zoom, and a stylus draws at once while fingers scro
 `openBytes(bytes, name)`, `getTextItems(pageId)` (pdf text + OCR), `exportPdf(opts)` → `{bytes, warnings}`,
 `save()`, `saveAs()`, `saveCopy(bytes, name)`, `outputName(suffix)`, `author()`, `reportError(msg, err)`.
 
+Remove Hidden Information takes comments and attached files off the pages that are already in the opened files.
+`app.removedAnnotations` says which kinds are gone, and the event `annotations` that this changed. Everything that shows
+a page or lists its comments has to go by it. Pass it to `renderToCanvas` as `leaveOut`, or use `withoutAnnotations`
+(`src/core/pdf.ts`) where you call pdf.js yourself. Files that aren't part of the document, such as the other one in
+Compare, keep their comments.
+
 **store** (`src/core/store.ts`): `pages`, `page(id)`, `pageIndex(id)`, `find(objId)`, `obj(id)`, `allObjs()`,
 `selection`, `select(ids)`, `selectedObjs()`, `addObj(pageId, obj)`, `updateObj`, `updateObjs`, `removeObjs`,
 `duplicateObjs`, `moveObjs`, `reorderObj`, `insertPages(at, pages)`, `removePages(ids)`, `movePages(ids, to)`,
@@ -168,7 +174,13 @@ The forms feature draws them in `finalizeDoc`, before all other hooks. A hook th
 
 Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
 saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
-`beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead.
+`beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead. The screen has
+to leave out the same ones. `app.setRemovedAnnotations` holds one rule, and Protect sets it again after every change, so a
+second feature would have to combine its rule with that one.
+
+Remove Hidden Information keeps the comments that people make in InkPad afterwards. The export tells those from the ones in
+the opened files because they were added with `ctx.addAnnotation` (`ownAnnotations(pdf)`), so always use that. Names (`/NM`)
+don't say it: a file that InkPad saved earlier has the same ones.
 
 Copy pages with `copyPages` from `src/core/copypages.ts`, not with the function of pdf-lib. That one copies the page a
 link leads to a second time, where no viewer finds it, and leaves the names of places behind. With `copyPages`, links

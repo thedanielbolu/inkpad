@@ -23,6 +23,8 @@ export interface AppEvents {
   saved: { name: string; path?: string; bytes: Uint8Array };
   /** Unsaved edits that live outside DocState. Never put passwords in the event. */
   externalChange: 'form' | 'security';
+  /** `removedAnnotations` changed, so pages look different. */
+  annotations: void;
   settings: { key: string; value: any };
   registry: void;
 }
@@ -87,6 +89,12 @@ export class App extends Emitter<AppEvents> {
   readonly settings = new Settings((key, value) => this.emit('settings', { key, value }));
   viewer!: Viewer;
   shell!: Shell;
+
+  /**
+   * Annotations of the opened files that the document no longer has: true for their subtypes ('Highlight', 'Stamp'...).
+   * Whatever draws a page or lists comments leaves them out, and does so again on `annotations`.
+   */
+  removedAnnotations?: (subtype: string) => boolean;
 
   activeTool = 'select';
   activeMode = 'view';
@@ -221,6 +229,13 @@ export class App extends Emitter<AppEvents> {
     console.error(`[inkpad] ${message}`, err);
     const detail = err instanceof Error ? err.message : String(err ?? '');
     ui.toast(detail && detail.length < 160 ? `${message}: ${detail}` : message, { kind: 'error' });
+  }
+
+  /** Take annotations of the opened files off the pages. Pass the same function for as long as nothing changes. */
+  setRemovedAnnotations(removed: App['removedAnnotations']) {
+    if (removed === this.removedAnnotations) return;
+    this.removedAnnotations = removed;
+    this.emit('annotations');
   }
 
   // ------------------------------------------------------------------ settings helpers

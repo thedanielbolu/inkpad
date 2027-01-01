@@ -33,7 +33,7 @@ Last updated 2027-01-01 by Claude.
   - [PR #13](https://github.com/thedanielbolu/inkpad/pull/13) keeps the fonts and images of inserted and combined pages in
     two rare cases that PR #10 and PR #11 left open.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was last updated from `main`
-  (`6c97b80`) on 2026-12-27 and has PR #5 to PR #9.
+  (`209f3db`) on 2027-01-01 and has PR #5 to PR #11 and PR #13.
 - Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
 - [Mac 0.4.0](https://github.com/thedanielbolu/inkpad/releases/tag/mac-0.4.0) is the latest
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
@@ -41,8 +41,9 @@ Last updated 2027-01-01 by Claude.
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
 - The owner's Mac runs a local build of `main` (`dd22a15`), with PR #5 to PR #11. It says 0.4.0, build 0.4.0.270101, and
   isn't published.
-- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12), removed comments that leave the screen at once, is open but
-  not ready. In PDFs with very many form fields, stamps and text boxes from other apps can be missing right after opening.
+- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12) is open and ready to merge when the owner decides. Comments from
+  other apps leave the screen as soon as Remove Hidden Information is used, not only the saved file. It has everything from
+  `main` up to PR #13. Typecheck, all 719 tests and the build pass.
 
 ## Working on now
 
@@ -53,12 +54,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. The website has PR #5 to PR #9 and needs an update for PR #10, PR #11 and PR #13. Ask the owner before running
-   `pages.yml` from `main`.
+1. Once PR #12 is in, the website needs an update for it. Ask the owner before running `pages.yml` from `main`.
 2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
    signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
    tell users. See Known problems.
-3. Finish PR #12, which takes removed comments off the screen as well. See Current state.
+3. PR #12 waits for the owner's decision. Once it is in, the Mac release needs it too.
 4. Keep the values that flattening a form can lose. See Known problems.
 5. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
 6. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
@@ -73,6 +73,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
 10. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
+11. Save PDFs that Preview has changed without turning their pages into images. See Known problems.
+12. Show in the Attachments and Bookmarks panels and in Document Properties what Remove Hidden Information takes out. See
+   Known problems.
+13. List the comments of a file that is opened while the Comments panel shows. See Known problems.
+14. Keep comments of other apps whole on pages with form fields. See Known problems.
 
 ## Not tested
 
@@ -84,6 +89,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   physical phone testing, a real printer, Windows and Linux.
 - Removing comments that Acrobat wrote. Tested with comments from Preview's PDF engine, and with a script that adds
   comments to a tagged PDF the way the PDF standard describes.
+- Removed comments leaving the screen in Safari itself and on an iPad. Checked in the Mac app, and in Chromium and WebKit
+  on a Mac.
 - Taking pages out of PDFs that Acrobat, Word, InDesign, Illustrator or LibreOffice wrote. Tested with files that imitate
   what they write, a tagged PDF from Chromium and 136 PDFs that come with macOS.
 - Links in PDFs that Word, InDesign, LibreOffice or LaTeX wrote, and clicking them in Acrobat. Tested with files from
@@ -123,8 +130,21 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   page keeps a number that only has a meaning in the tags of the document it comes from.
 - **Flattening a form** loses a value without a warning if it isn't drawn yet and has letters that pdf-lib's fonts don't
   have, such as Greek or Japanese ones. Saving without flattening keeps it.
-- **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
-  that file is opened again.
+- **Remove Hidden Information** takes attached files, bookmarks and the title out of the saved file, but the Attachments and
+  Bookmarks panels and Document Properties show them until that file is opened again.
+- **Print and Export as Images** use the original pages if “Include comments and edits” is off. Removed comments are still
+  on those.
+- **PDFs that Preview has changed** can end up with all pages as images when they are saved, without selectable text, form
+  and links. InkPad says so then. It happens if the PDF had object streams before, and InkPad writes those itself. macOS
+  leaves the old ones in the file although nothing uses them, and pdf-lib reads them over the new objects. Found with
+  Preview's PDF engine in a script, not with Preview itself.
+- **The Comments panel** says “No comments yet” for a file that is opened while the panel shows. Switching to another tab
+  and back helps.
+- **Comments on pages with form fields** can lack a part of their text right after opening, and stay that way. That is rare:
+  they have to be stored uncompressed, and pdf.js has to fetch something for them, such as a Japanese font that isn't in the
+  file. `main` does the same.
+- **Sticky notes from other apps** can vanish from a page with form fields after Clear Form, Import Form Data or a restored
+  draft. Zooming brings them back.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
 - **Digital signatures:** RSA IDs only, no trusted-authority check, and signing rewrites the file, which
   breaks any signature already in it. So does saving after a change. The old signature field then stays in the file,
@@ -138,6 +158,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
   disables identity discovery. The current apps fail Gatekeeper distribution checks.
+- **GitHub's check** can fail at random although all tests pass, with “window is not defined” after
+  `tests/touch-viewer.test.ts`. That file can end while the viewer still waits for its turn to draw. Seen once. If it happens,
+  run the check again. Waiting a moment at the end of that file would fix it.
 
 ## Decisions to keep
 
@@ -158,6 +181,13 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - Links on a copied page lead to the copies that were made along with it, so a duplicated chapter is complete in itself.
   If there is no such copy, they lead to the original. They name their page themselves. The names of places in an inserted
   PDF don't come along, because the open document can use the same ones.
+- What Remove Hidden Information takes off the pages leaves the screen and the file by the same rule, `removedAnnotations()`
+  in `src/features/protect/sanitize.ts`. The files that were opened stay as they are, so Undo only has to draw again.
+- A drawing that is under way is finished even if the page has to look different by now. It just doesn't count
+  (`PageView.look`, `Thumbs.look`). If it is stopped, pdf.js reads on for a moment, and the next drawing can lose a part of
+  the comments for good. For the same reason, ask for a page's comments with `allAnnotations()`.
+- The export remembers which annotations it wrote (`ownAnnotations()`). Names don't tell them from those in the opened files,
+  because a file that InkPad saved earlier has the same ones.
 - A signed PDF is written byte for byte while the document state matches the one it was opened with, so an undone edit
   doesn't count as a change. Whatever a save writes has to be in that state or fire `externalChange`.
 - Files stay on the user's device. The one network request is the OCR language download.
@@ -167,6 +197,41 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2027-01-01 · Claude · `fix/removed-comments-on-screen` · Comments stay whole, and the review is finished
+
+- Merged `main` with PR #10 and PR #13 into the branch. Only this note conflicted.
+- Corrects the entry from 2026-12-27: `viewer.rerender()` no longer stops a drawing. That was new in this branch and could
+  cost comments a part of their text. In a PDF with 2,500 fields and an uncompressed text box and stamp in Japanese, it
+  happened in 16 of 16 openings. Now it is 0 of 16, as on `main`. Compare lets drawings finish as well.
+- The saved file has what the screen shows in more cases. What another app wrote about a link or a field goes, and so do
+  comments that a page inherits. Comments in a file that InkPad saved earlier don't pass for its own any more when pages are
+  inserted or replaced. Form fields keep their order.
+- What was written in InkPad about a text box, a white-out or another object goes with the other comments. It stayed in the
+  file before, also on `main`. Undo brings it back.
+- With only attached files removed, the Comments panel lists what belonged to them as the saved file will have it. The number
+  in the dialog counts comments on links and fields too.
+- 37 tests more than on `main`. I broke 65 parts of the change one at a time, and a test failed each time. Two reviewers went
+  through the branch independently, and two others tried to refute what they found.
+- On the final code (`1ca67dd`): typecheck, 719/719 tests and the build. In the Mac app from source, through its menus and
+  with mouse clicks: the same checks as on 2026-12-27. In the web build in Chromium and in WebKit: remove, undo, redo, turn
+  off, only attached files, typing into a field, saving and Compare, and in Chromium a restored draft. Random steps in the Mac
+  app and in WebKit, with every picture looked at after each round. The scripts are not in this repository.
+- One touch test failed once while the build ran at the same time. It passed every time after that. GitHub's check failed
+  once, on a commit that only changed this note. The last entry of Known problems says why. `main` can have the same.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
+
+### 2027-01-01 · Claude · `main` · Website updated with PR #10, PR #11 and PR #13
+
+- At the owner's request, merged PR #13 and deployed `main` (`209f3db`) to GitHub Pages with
+  [`pages.yml`](https://github.com/thedanielbolu/inkpad/actions/runs/53143740735). All 44 files of the live app are byte for byte the
+  local build.
+- On the live site, in an off-screen window with an empty profile: redacted, extracted and deleted pages and searched the
+  files. Inserted pages with links, with an object that pdf-lib can't read, and with fonts from the page tree. Saved a PDF
+  whose pages inherit, and a form with a field without a box. Nothing was left or lost, and PDFKit draws the pages like the
+  originals.
+- Not checked on the live site this time: signatures, touch, Safari and a real iPad.
+- Left: PR #12, and a Mac release, which needs the owner's decision. No version change.
 
 ### 2027-01-01 · Claude · `fix/copied-pages-complete` · Copied pages keep their fonts and images
 
@@ -185,6 +250,28 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   dark, editing, saving and reopening, signed files, Remove Hidden Information, and the checks above. The installed copy
   starts normally and opens a PDF the way Finder does. Not checked: Intel, or a downloaded copy under quarantine.
 - Left: the website and a Mac release, which need the owner's decision, and PR #12. No deployment, no version change.
+
+### 2026-12-27 · Claude · `fix/removed-comments-on-screen` · Removed comments leave the screen
+
+- After Remove Hidden Information, comments from other apps stayed on screen until the saved file was opened again. Now
+  they go at once from the pages, the thumbnails, Organize, Compare and the Comments panel. With only attached files
+  ticked, only their icons go. Undo, Redo, Turn Off and a restored draft work too. Crop and the previews of the page tools
+  leave them out as well.
+- Core says which kinds are gone, and everything that draws a page asks for it. [ARCHITECTURE.md](ARCHITECTURE.md) has the
+  rule. `viewer.rerender()` now also stops a drawing that is under way, which could win over the newer state before.
+- Leaving comments out means asking pdf.js about them first. If the document is closed at that moment, pdf.js never
+  finishes the drawing. `withoutAnnotations()` in `src/core/pdf.ts` handles that.
+- Added 16 tests in [removed-comments.test.ts](tests/removed-comments.test.ts) and one for the forms layer. They run the
+  whole window, the command, the export and pdf.js, only the painting is replaced. 16 fail without the change. I also
+  broke 35 parts of it one at a time, and a test failed each time.
+- On `18ba3de`: typecheck, 642/642 tests and the build. In the Mac app from source, through its menus and with mouse
+  clicks, with comments from Preview's PDF engine: remove, undo, redo, turn off, only attached files, Organize, zooming,
+  typing into a field afterwards, saving, and undo during Compare. I counted coloured pixels where the comments are. The
+  same check fails on `main`.
+- Also on `18ba3de`, in the web build in Chromium: remove, undo, redo, turn off and only attached files. Compare, saving
+  with a filled-in field and a restored draft were checked there on earlier commits of this branch. The scripts are not in
+  this repository.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Merged with PR #5, PR #9 and PR #11
 

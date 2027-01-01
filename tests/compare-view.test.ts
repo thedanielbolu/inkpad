@@ -69,6 +69,7 @@ function fakeApp() {
     activeMode: 'view',
     activeTool: 'select',
     busy: false,
+    on: () => {},
     store: { isOpen: false, fileName: '', pages: [], on: () => {}, page: () => undefined, source: () => undefined },
     settings: { get: (_k: string, d: unknown) => d, set: () => {} },
     ui: { progress: () => ({ set() {}, cancelled: false, close() {} }), toast: vi.fn() },

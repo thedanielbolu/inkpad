@@ -224,7 +224,7 @@ export function decodePdfText(v: unknown): string {
  * Attach comments/replies of objects owned by other features to the annotations those features
  * wrote, when they used the object id as /NM. Returns the ids of the matched objects.
  */
-export function attachThreadsByName(objs: Obj[], ctx: CommentsExportCtx): Set<string> {
+export function attachThreadsByName(objs: Obj[], ctx: CommentsExportCtx, skip: (ref: PDFRef, subtype: string) => boolean = () => false): Set<string> {
   const matched = new Set<string>();
   if (ctx.flatten || !objs.length) return matched;
   const annots = ctx.pdfPage.node.Annots();
@@ -236,7 +236,8 @@ export function attachThreadsByName(objs: Obj[], ctx: CommentsExportCtx): Set<st
     const dict = ctx.out.context.lookup(raw);
     if (!(dict instanceof PDFDict)) continue;
     const nm = decodePdfText(dict.get(PDFName.of('NM')));
-    if (nm) byName.set(nm, { ref: raw, dict });
+    const subtype = dict.get(PDFName.of('Subtype'));
+    if (nm && !skip(raw, subtype instanceof PDFName ? subtype.decodeText() : '')) byName.set(nm, { ref: raw, dict });
   }
   for (const o of objs) {
     const hit = byName.get(pdfSafeId(o.id)) || byName.get(o.id);

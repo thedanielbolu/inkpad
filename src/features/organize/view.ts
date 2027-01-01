@@ -135,6 +135,8 @@ export class OrganizeView implements SelectionHost {
         else {
           t.cancel?.();
           t.cancel = undefined;
+          // An old picture must not show for a moment once the page is in view again.
+          if (!t.px) t.img.removeAttribute('src');
         }
       }
     }, { root: this.scroll, rootMargin: '400px 0px' });
@@ -167,6 +169,15 @@ export class OrganizeView implements SelectionHost {
       this.sel.clear();
       this.anchor = this.focusId = null;
       this.queueRebuild();
+    });
+    app.on('annotations', () => {
+      this.thumbs.renew();
+      for (const t of this.tiles.values()) {
+        t.px = 0;
+        t.cancel = undefined;
+        this.io.unobserve(t.el);
+        this.io.observe(t.el); // draws it if it is in view, and empties it if not
+      }
     });
   }
 
