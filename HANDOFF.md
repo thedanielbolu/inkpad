@@ -41,6 +41,8 @@ Last updated 2027-01-01 by Claude.
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
 - The owner's Mac runs a local build of `main` (`dd22a15`), with PR #5 to PR #11. It says 0.4.0, build 0.4.0.270101, and
   isn't published.
+- `feature/open-documents` is for opening Word, Excel, PowerPoint and other documents, not just PDF. Carbon builds it, at
+  the owner's request. So far it only has the brief: [docs/open-documents.md](docs/open-documents.md).
 - [PR #12](https://github.com/thedanielbolu/inkpad/pull/12), removed comments that leave the screen at once, is open but
   not ready. In PDFs with very many form fields, stamps and text boxes from other apps can be missing right after opening.
 
@@ -53,25 +55,27 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. The website has PR #5 to PR #9 and needs an update for PR #10, PR #11 and PR #13. Ask the owner before running
+1. **For Carbon:** let InkPad open any document, not just PDF. Work on `feature/open-documents` and start with
+   [docs/open-documents.md](docs/open-documents.md). First make sure that Save can't overwrite the original. See Known problems.
+2. The website has PR #5 to PR #9 and needs an update for PR #10, PR #11 and PR #13. Ask the owner before running
    `pages.yml` from `main`.
-2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
+3. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
    signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
    tell users. See Known problems.
-3. Finish PR #12, which takes removed comments off the screen as well. See Current state.
-4. Keep the values that flattening a form can lose. See Known problems.
-5. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
-6. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
+4. Finish PR #12, which takes removed comments off the screen as well. See Current state.
+5. Keep the values that flattening a form can lose. See Known problems.
+6. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
+7. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
    now, so that takes nothing but its address.
-7. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
+8. Wrap the web build in an iPad app with Capacitor. Xcode 27.3 and the iOS 27.3 simulator are installed. It still
    needs an Apple Developer membership before it can go on the App Store. Opening and saving in the Files app, sharing
    and printing need native code, behind `src/core/platform.ts`.
-8. Set up a Developer ID Application certificate with its private key and a `notarytool`
+9. Set up a Developer ID Application certificate with its private key and a `notarytool`
    Keychain profile on the signing Mac. Keep credentials out of Git.
-9. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
+10. Enable Hardened Runtime and timestamped signing for both architectures. Notarize and
    staple the apps and DMGs, rebuild the ZIPs with the stapled apps and refresh checksums.
    Test fresh quarantined downloads on clean Macs before publishing a new signed release.
-10. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
+11. Update the Mac version and links in `src/ui/shell.ts` and the README for the next release. The README's sentence
    about saving signed files in 0.4.0 can go then.
 
 ## Not tested
@@ -105,6 +109,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   fields. Reapply unsaved password and permission changes after restoring. In the browser, identical
   files with the same name share a draft key. Desktop uses the path and content. Only one window
   can keep a draft for the same file at a time.
+- **Save overwrites an opened picture** with the PDF that was made from it. Tried in the Mac app with a PNG. By the code, it
+  also happens on the website if the browser hands out file handles, as Chrome does. Use Save As until it is fixed.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Files made with Mac 0.4.0**, or on the website before 2026-12-27, by extracting, splitting or deleting pages still have
@@ -167,6 +173,16 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2027-01-01 · Claude · `feature/open-documents` · Brief for Carbon: open any document
+
+- The owner wants InkPad to open all kinds of documents, and wants Carbon to build it. Wrote
+  [docs/open-documents.md](docs/open-documents.md) with what is there, what works, what doesn't, an order and when it is done.
+- For that I converted small `.docx`, `.doc`, `.xlsx` and `.pptx` files to PDF with macOS and Electron, in scripts outside
+  this project. Text stays text. Word files lose their page breaks and page size that way.
+- Found on the way: saving an opened picture overwrites it. See Known problems.
+- No code changed, so I didn't run typecheck, the tests or the build.
+- Left: everything in the brief.
 
 ### 2027-01-01 · Claude · `fix/copied-pages-complete` · Copied pages keep their fonts and images
 
