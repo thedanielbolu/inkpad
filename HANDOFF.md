@@ -39,7 +39,10 @@ Last updated 2027-01-01 by Claude.
   GitHub release. Its two DMGs match the [native tests](https://github.com/thedanielbolu/inkpad/actions/runs/50691222132)
   at `500baf9`. The ZIPs remain local in `release/`. Neither build has a Developer ID signature
   or Apple notarization. Both failed Gatekeeper checks under quarantine.
-- The owner's Mac runs a local build with PR #5 to PR #9. It says 0.4.0, build 0.4.0.1227, and isn't published.
+- The owner's Mac runs a local build of `main` (`dd22a15`), with PR #5 to PR #11. It says 0.4.0, build 0.4.0.270101, and
+  isn't published.
+- [PR #12](https://github.com/thedanielbolu/inkpad/pull/12), removed comments that leave the screen at once, is open but
+  not ready. In PDFs with very many form fields, stamps and text boxes from other apps can be missing right after opening.
 
 ## Working on now
 
@@ -50,12 +53,12 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. The website has PR #5 to PR #9 and needs an update for PR #10, PR #11 and PR #13. Ask the owner before running `pages.yml` from
-   `main`.
+1. The website has PR #5 to PR #9 and needs an update for PR #10, PR #11 and PR #13. Ask the owner before running
+   `pages.yml` from `main`.
 2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
    signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
    tell users. See Known problems.
-3. Take removed comments off the screen as well. See Known problems.
+3. Finish PR #12, which takes removed comments off the screen as well. See Current state.
 4. Keep the values that flattening a form can lose. See Known problems.
 5. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
 6. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
@@ -177,6 +180,10 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
 - Before that, on `main` (`dd22a15`) with PR #10 and PR #11: typecheck, 679/679 tests and the build. In the Mac app from
   source: links on inserted and moved pages, pages that inherit from the page tree, a field without a box, and again the
   checks for redacted, extracted and deleted pages.
+- Also built the Apple silicon app from `main` (`dd22a15`, without this fix) and installed it on the owner's Mac, with the
+  same two settings as before and build number 0.4.0.270101. Checked in the packaged app: the start screen in light and
+  dark, editing, saving and reopening, signed files, Remove Hidden Information, and the checks above. The installed copy
+  starts normally and opens a PDF the way Finder does. Not checked: Intel, or a downloaded copy under quarantine.
 - Left: the website and a Mac release, which need the owner's decision, and PR #12. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Merged with PR #5, PR #9 and PR #11
