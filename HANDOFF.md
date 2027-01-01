@@ -110,7 +110,10 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   files with the same name share a draft key. Desktop uses the path and content. Only one window
   can keep a draft for the same file at a time.
 - **Save overwrites an opened picture** with the PDF that was made from it. Tried in the Mac app with a PNG. By the code, it
-  also happens on the website if the browser hands out file handles, as Chrome does. Use Save As until it is fixed.
+  also happens on the website if the browser hands out file handles, as Chrome does. And if several files are opened at
+  once, Save writes all their pages into the first one. Use Save As until it is fixed.
+- **Unsaved changes to an opened picture** aren't offered again after a crash. The PDF made from it has the time in it, so
+  recovery doesn't recognize it.
 - **Thumbnails** show the original page, not added marks or crops.
 - **Comments already in a PDF** are listed read-only, including ones InkPad saved earlier.
 - **Files made with Mac 0.4.0**, or on the website before 2026-12-27, by extracting, splitting or deleting pages still have
@@ -179,8 +182,10 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
 - The owner wants InkPad to open all kinds of documents, and wants Carbon to build it. Wrote
   [docs/open-documents.md](docs/open-documents.md) with what is there, what works, what doesn't, an order and when it is done.
 - For that I converted small `.docx`, `.doc`, `.xlsx` and `.pptx` files to PDF with macOS and Electron, in scripts outside
-  this project. Text stays text. Word files lose their page breaks and page size that way.
-- Found on the way: saving an opened picture overwrites it. See Known problems.
+  this project. Text stays text. But Word files lose page breaks and page size that way, and Excel files with several sheets
+  lose almost everything without an error. The brief says what to do about it.
+- Three independent readers checked the brief against the code, by trying things out.
+- Found on the way: saving can overwrite the original of a converted file. See Known problems.
 - No code changed, so I didn't run typecheck, the tests or the build.
 - Left: everything in the brief.
 
