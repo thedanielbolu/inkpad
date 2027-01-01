@@ -95,11 +95,11 @@ function untag(pdf: PDFDocument, gone: Set<PDFObject>) {
 }
 
 /**
- * Apply sanitize options to a document (in place). `keepNames` holds the (safe) ids of the editor's
- * current objects: annotations written for them (/NM = id, or id-replyId) are kept when comments are
- * removed, so comments added after sanitizing still save like the editor shows them.
+ * Apply sanitize options to a document (in place). `idsByPage` holds the (safe) ids of the editor's
+ * current objects, page by page: annotations written for them (/NM = id, or id-replyId) are kept when
+ * comments are removed, so comments added after sanitizing still save like the editor shows them.
  */
-export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepNames: Set<string> = new Set()) {
+export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, idsByPage: Set<string>[] = []) {
   const cat = pdf.catalog;
   const names = lookupDict(pdf, cat.get(N('Names')));
   const pages = pdf.getPages();
@@ -143,7 +143,9 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     cleanOutlineActions(pdf, lookupDict(pdf, cat.get(N('Outlines'))));
   }
   // Every page the file still holds, also those left out of an extract: tags can point to a comment on any of them.
-  const held = new Set<PDFDict>(pages.map((p) => p.node));
+  // And the nodes above the pages, because pdf.js also shows the comments that a page inherits.
+  const ids = new Map<PDFDict, Set<string> | undefined>(pages.map((p, i) => [p.node, idsByPage[i]]));
+  const held = new Set<PDFDict>(ids.keys());
   for (const [, v] of pdf.context.enumerateIndirectObjects()) if (v instanceof PDFDict && isPageDict(v)) held.add(v);
   const gone = new Set<PDFObject>();
   for (const page of held) {
@@ -153,7 +155,7 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, keepN
     const own = new Set<PDFObject>();
     const isOurs = (d: PDFDict) => {
       const nm = annotName(d);
-      return !!nm && (keepNames.has(nm) || keepNames.has(nm.split('-')[0]));
+      return !!nm && !!(ids.get(page)?.has(nm) || ids.get(page)?.has(nm.split('-')[0]));
     };
     // Parents first, so popups and replies can follow the comment of ours that they belong to. Links and fields stay
     // as well, but what another app wrote about one goes.
@@ -214,9 +216,10 @@ function cleanOutlineActions(pdf: PDFDocument, root: PDFDict | undefined) {
   }
 }
 
+/** A page, or a node above pages. */
 const isPageDict = (d: PDFDict) => {
   const t = d.get(N('Type'));
-  return t instanceof PDFName && t.toString() === '/Page';
+  return t instanceof PDFName && ['/Page', '/Pages'].includes(t.toString());
 };
 
 /** Which annotations are gone, by subtype, from the saved file and from the screen. An attached file is a comment too. */
@@ -236,7 +239,7 @@ export function finalizeProtect(pdf: PDFDocument, opts: ExportOptions, app: App)
   const redacted = pages.some(pageHasApplied);
   const s = sanitizeOptions(app);
   if (s) {
-    sanitizePdf(pdf, s, new Set(app.store.allObjs().map((o) => o.id.replace(/[^\w.:-]/g, '_'))));
+    sanitizePdf(pdf, s, pages.map((p) => new Set(p.objs.map((o) => o.id.replace(/[^\w.:-]/g, '_')))));
     opts.cleanUp = true;
   }
   if (redacted) {

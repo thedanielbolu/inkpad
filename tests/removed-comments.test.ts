@@ -61,8 +61,9 @@ let hold: Promise<void> | null = null;
 let held = 0;
 
 /**
- * What pdf.js is doing with a page. When it reads a page twice at a time, it can mix up the comments. In the app that is
- * rare, and has nothing to do with removing them (HANDOFF.md, Known problems). In one process it happens every time.
+ * What pdf.js is doing with a page. When it reads a page twice at a time, it can mix up the comments. In the app that
+ * happens if it has to fetch something for them, such as a Japanese font (HANDOFF.md, Known problems). Here, in one
+ * process, it happens every time. So each page is read for one at a time.
  */
 const busy = new WeakMap<PDFPageProxy, Promise<unknown>>();
 function inTurn<T>(page: PDFPageProxy, read: () => Promise<T>) {

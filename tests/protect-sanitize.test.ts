@@ -278,6 +278,29 @@ describe('removing hidden information from a PDF with comments from another app'
     expect(inside).not.toContain(SAID);
   });
 
+  it('doesn’t keep that note on pages of the saved file that are inserted again, because the screen shows none there', async () => {
+    await open(await contract([highlight]));
+    await removeHidden();
+    addNote();
+    await save();
+    await app.appendFile({ name: 'saved.pdf', bytes: disk! });
+    const { pages } = await save();
+    expect(pages[0].has).toEqual(['Link', 'Popup', 'Text', 'Text', 'Widget']);
+    expect(pages[3].has).toEqual(['Link', 'Widget']);
+  });
+
+  it('finds comments that pages inherit, since pdf.js shows those too', async () => {
+    const pdf = await PDFDocument.load(await contract([highlight]));
+    const { node } = pdf.getPage(0);
+    pdf.catalog.Pages().set(N('Annots'), node.get(N('Annots'))!);
+    node.delete(N('Annots'));
+    await open(await pdf.save());
+    await removeHidden();
+    const { pages, inside } = await save();
+    expect(pages.flatMap((p) => p.has)).not.toContain('Highlight');
+    expect(inside).not.toContain(SAID);
+  });
+
   it('does the same for copied pages and for pages from another PDF', async () => {
     await open(await contract([highlight]));
     await app.appendFile({ name: 'annex.pdf', bytes: await contract([comment('Stamp', { Name: 'Draft' })]) });

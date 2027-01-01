@@ -174,8 +174,9 @@ The forms feature draws them in `finalizeDoc`, before all other hooks. A hook th
 
 Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
 saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
-`beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead. Tell the
-screen the same with `app.setRemovedAnnotations`.
+`beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead. The screen has
+to leave out the same ones. `app.setRemovedAnnotations` holds one rule, and Protect sets it again after every change, so a
+second feature would have to combine its rule with that one.
 
 Copy pages with `copyPages` from `src/core/copypages.ts`, not with the function of pdf-lib. That one copies the page a
 link leads to a second time, where no viewer finds it, and leaves the names of places behind. With `copyPages`, links
