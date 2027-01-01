@@ -178,6 +178,10 @@ saved as images. So a hook that takes annotations out on purpose has to name the
 to leave out the same ones. `app.setRemovedAnnotations` holds one rule, and Protect sets it again after every change, so a
 second feature would have to combine its rule with that one.
 
+Remove Hidden Information keeps the comments that people make in InkPad afterwards. The export tells those from the ones in
+the opened files because they were added with `ctx.addAnnotation` (`ownAnnotations(pdf)`), so always use that. Names (`/NM`)
+don't say it: a file that InkPad saved earlier has the same ones.
+
 Copy pages with `copyPages` from `src/core/copypages.ts`, not with the function of pdf-lib. That one copies the page a
 link leads to a second time, where no viewer finds it, and leaves the names of places behind. With `copyPages`, links
 lead to the pages that are in the file, and what is on a page that isn't in the file stays behind. If you load a

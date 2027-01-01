@@ -419,11 +419,18 @@ export function entriesFromAnnots(annots: RawAnnot[], page: { id: string; index:
   return top;
 }
 
-/** The replies to a comment as notes. That is what they are in the file once the comment itself is gone. */
-export function repliesAsNotes(e: CommentEntry): CommentEntry[] {
-  return e.replies.map((r, i) => {
-    const note: CommentEntry = { ...e, ...r, created: r.date, key: `${e.key}:${i}`, type: 'Text', typeLabel: 'Note', title: 'Note', replies: [], status: 'open', stateLabel: undefined, color: null };
-    return { ...note, haystack: makeHaystack(note) };
+/**
+ * A page's annotations without the kinds that were removed. What belonged to one of those stands on its own then, as it
+ * does in the saved file.
+ */
+export function withoutRemoved(annots: RawAnnot[], removed?: (subtype: string) => boolean): RawAnnot[] {
+  if (!removed) return annots;
+  const gone = new Set(annots.filter((a) => removed(a.subtype || '')).map((a) => a.id));
+  return annots.filter((a) => !gone.has(a.id)).map((a) => {
+    if (!gone.has(a.inReplyTo ?? '')) return a;
+    // Of a grouped one, pdf.js only tells the author, the text and the time of the one that is gone.
+    const own = a.replyType === 'Group' ? { titleObj: null, contentsObj: null, modificationDate: null, creationDate: null } : {};
+    return { ...a, ...own, inReplyTo: null };
   });
 }
 

@@ -102,15 +102,23 @@ export interface AnnotationInfo {
 }
 
 /**
- * All annotations on some pages, hidden ones too. `page.getAnnotations()` would also read what they show. While pdf.js
- * reads the same page for a drawing, the two would take turns with a text, and each would get a part of it.
+ * All annotations on some pages, hidden ones too. `page.getAnnotations()` would also read what they show. If that isn't
+ * compressed in the file, pdf.js reads it only once for everybody who wants the page at that moment. A drawing of the page
+ * could then lose a part of it, and would stay like that.
  */
 export async function allAnnotations(pdf: PDFDocumentProxy, indexes: number[]): Promise<AnnotationInfo[]> {
-  // Asked for the ones to print, pdf.js lists all of a page and reads none. After that, it can give the whole list.
-  await Promise.all(indexes.map(async (i) => (await getPdfPage(pdf, i)).getAnnotations({ intent: 'print' })));
-  assertOpen(pdf);
   const others = new Set(Array.from({ length: pdf.numPages }, (_, i) => i));
-  for (const i of indexes) others.delete(i);
+  // Asked for the ones to print, pdf.js lists all of a page and reads none. After that, it can give the whole list. One
+  // page that it can't read must not hide those on the others.
+  await Promise.all(indexes.map(async (i) => {
+    try {
+      await (await getPdfPage(pdf, i)).getAnnotations({ intent: 'print' });
+      others.delete(i);
+    } catch {
+      /* it can't draw them either */
+    }
+  }));
+  assertOpen(pdf);
   return ((await pdf.getAnnotationsByType(null as any, others)) ?? []) as AnnotationInfo[];
 }
 

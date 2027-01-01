@@ -11,7 +11,7 @@
  */
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef } from 'pdf-lib';
 import type { App } from '../../core/app';
-import type { ExportOptions } from '../../core/export';
+import { ownAnnotations, type ExportOptions } from '../../core/export';
 import { allAnnotations } from '../../core/pdf';
 import { h } from '../../core/ui';
 import { isCommentObj, NO_THREAD } from '../comments/model';
@@ -67,15 +67,6 @@ function actionIsBad(pdf: PDFDocument, a: PDFObject | undefined): boolean {
   return arr ? arr.asArray().some((x) => actionIsBad(pdf, x)) : actionIsBad(pdf, next);
 }
 
-function annotName(d: PDFDict): string {
-  const nm = d.get(N('NM')) as any;
-  try {
-    return nm && typeof nm.decodeText === 'function' ? String(nm.decodeText()) : '';
-  } catch {
-    return '';
-  }
-}
-
 /**
  * Take removed annotations out of the tags of an accessible PDF, which point to them. A tag that held nothing else
  * only keeps its place, because its alternative text can say the same as the comment.
@@ -95,11 +86,11 @@ function untag(pdf: PDFDocument, gone: Set<PDFObject>) {
 }
 
 /**
- * Apply sanitize options to a document (in place). `idsByPage` holds the (safe) ids of the editor's
- * current objects, page by page: annotations written for them (/NM = id, or id-replyId) are kept when
- * comments are removed, so comments added after sanitizing still save like the editor shows them.
+ * Apply sanitize options to a document (in place). `own` holds the annotations that were written for the
+ * editor's current objects. They are kept when comments are removed, so comments added after sanitizing
+ * still save like the editor shows them.
  */
-export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, idsByPage: Set<string>[] = []) {
+export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, own: ReadonlySet<PDFObject> = new Set()) {
   const cat = pdf.catalog;
   const names = lookupDict(pdf, cat.get(N('Names')));
   const pages = pdf.getPages();
@@ -144,40 +135,27 @@ export function sanitizePdf(pdf: PDFDocument, o: Partial<SanitizeOptions>, idsBy
   }
   // Every page the file still holds, also those left out of an extract: tags can point to a comment on any of them.
   // And the nodes above the pages, because pdf.js also shows the comments that a page inherits.
-  const ids = new Map<PDFDict, Set<string> | undefined>(pages.map((p, i) => [p.node, idsByPage[i]]));
-  const held = new Set<PDFDict>(ids.keys());
+  const held = new Set<PDFDict>(pages.map((p) => p.node));
   for (const [, v] of pdf.context.enumerateIndirectObjects()) if (v instanceof PDFDict && isPageDict(v)) held.add(v);
   const gone = new Set<PDFObject>();
   for (const page of held) {
     const annots = lookupArray(pdf, page.get(N('Annots')));
     if (!annots) continue;
-    const keep: PDFObject[] = [];
-    const own = new Set<PDFObject>();
-    const isOurs = (d: PDFDict) => {
-      const nm = annotName(d);
-      return !!nm && !!(ids.get(page)?.has(nm) || ids.get(page)?.has(nm.split('-')[0]));
-    };
-    // Parents first, so popups and replies can follow the comment of ours that they belong to. Links and fields stay
-    // as well, but what another app wrote about one goes.
-    const list = annots.asArray().map((a) => ({ a, d: lookupDict(pdf, a) }));
-    list.sort((x, y) => Number(!!x.d?.get(N('Parent')) || !!x.d?.get(N('IRT'))) - Number(!!y.d?.get(N('Parent')) || !!y.d?.get(N('IRT'))));
-    for (const { a, d } of list) {
-      if (!d) continue;
+    const keep = annots.asArray().filter((a) => {
+      const d = lookupDict(pdf, a);
+      if (!d) return false;
       const sub = d.get(N('Subtype'));
       const st = sub instanceof PDFName ? sub.decodeText() : '';
-      const parent = d.get(N('Parent')) || d.get(N('IRT'));
-      const ours = isOurs(d) || (!!parent && own.has(parent));
-      if ((isComment(st) && o.comments && !ours) || (isAttachment(st) && o.attachments)) {
+      if ((isComment(st) && o.comments && !own.has(a)) || (isAttachment(st) && o.attachments)) {
         gone.add(a);
-        continue;
+        return false;
       }
       if (o.scripts) {
         d.delete(N('AA'));
         if (actionIsBad(pdf, d.get(N('A')))) d.delete(N('A'));
       }
-      keep.push(a);
-      if (ours) own.add(a);
-    }
+      return true;
+    });
     if (keep.length !== annots.size()) {
       if (keep.length) page.set(N('Annots'), pdf.context.obj(keep));
       else page.delete(N('Annots'));
@@ -239,7 +217,7 @@ export function finalizeProtect(pdf: PDFDocument, opts: ExportOptions, app: App)
   const redacted = pages.some(pageHasApplied);
   const s = sanitizeOptions(app);
   if (s) {
-    sanitizePdf(pdf, s, pages.map((p) => new Set(p.objs.map((o) => o.id.replace(/[^\w.:-]/g, '_')))));
+    sanitizePdf(pdf, s, ownAnnotations(pdf));
     opts.cleanUp = true;
   }
   if (redacted) {
@@ -279,14 +257,15 @@ async function scan(app: App): Promise<Partial<Found>> {
   found.scripts = (js ? (js instanceof Map ? js.size : Object.keys(js).length) : 0) + (open ? 1 : 0);
   const count = (items: any[] | null | undefined): number => (items || []).reduce((n, it) => n + 1 + count(it.items), 0);
   found.bookmarks = count(outline as any[]);
-  // Comments that are already in the files, hidden ones too. Their windows and replies don't count on their own.
+  // Comments that are already in the files, hidden ones too. Their windows don't count, nor do replies to one that does.
   for (const src of new Set(app.store.pages.map((p) => p.src))) {
     // How often each page is in the document. What is on a copied page counts again.
     const times = new Map<number, number>();
     for (const p of app.store.pages) if (p.src === src) times.set(p.index, (times.get(p.index) ?? 0) + 1);
-    for (const a of (await settle(allAnnotations(app.store.source(src).pdf, [...times.keys()]))) ?? []) {
-      if (a.subtype === 'Popup' || a.inReplyTo) continue;
-      if (isComment(a.subtype)) found.comments += times.get(a.pageIndex)!;
+    const all = (await settle(allAnnotations(app.store.source(src).pdf, [...times.keys()]))) ?? [];
+    const comments = new Set(all.filter((a) => isComment(a.subtype)).map((a) => a.id));
+    for (const a of all) {
+      if (comments.has(a.id) && a.subtype !== 'Popup' && !comments.has(a.inReplyTo ?? '')) found.comments += times.get(a.pageIndex)!;
       if (isAttachment(a.subtype)) found.attachments += times.get(a.pageIndex)!;
     }
   }

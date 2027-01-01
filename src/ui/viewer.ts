@@ -476,7 +476,8 @@ export class Viewer extends Emitter<ViewerEvents> {
     for (const pv of this.views.values()) {
       if (pageIds && !pageIds.includes(pv.id)) continue;
       pv.renderedScale = 0;
-      // Don't stop a drawing that is under way: pdf.js would read the page for two at a time and mix up its annotations.
+      // Don't stop a drawing that is under way. pdf.js would read on for a moment, and the next one could lose a part of the
+      // comments on the page (see `allAnnotations`).
       pv.look++;
     }
     this.scheduleRender();

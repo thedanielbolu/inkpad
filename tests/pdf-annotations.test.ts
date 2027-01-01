@@ -1,6 +1,7 @@
 /**
- * Leaving annotations out of a drawing, with the real pdf.js. It runs in this process, where it lets others go first at
- * every step. So it mixes up two readers of a page here that would only sometimes meet in a browser.
+ * Leaving annotations out of a drawing, with the real pdf.js. The comments here aren't compressed. pdf.js reads such ones
+ * only once for everybody who wants the page at that moment. And it runs in this process, where it lets others go first at
+ * every step. So two readers of a page always get in each other's way here, and in a browser only sometimes.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { PDFDocument, PDFString, StandardFonts } from 'pdf-lib';

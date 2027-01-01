@@ -147,6 +147,8 @@ export class CompareView {
     this.app.on('annotations', () => {
       if (!this.zoomable) return;
       this.visual = null;
+      // Let drawings that are under way finish, as in `Viewer.rerender`. They are not used.
+      for (const st of this.rowState) st.ctl = undefined;
       this.relayout();
       if (this.mode !== 'visual') return;
       this.gen++;

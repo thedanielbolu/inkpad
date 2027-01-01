@@ -3,11 +3,12 @@
  * pdf.js run as in the app. There is no canvas here, so for pages saved as images pdf.js only says what it would draw.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFRef, PDFStream, PDFString, StandardFonts } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFObject, PDFRef, PDFStream, PDFString, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
 import type { ExportOptions } from '../src/core/export';
 import { loadPdf, pdfjs, type PDFPageProxy } from '../src/core/pdf';
 import comments from '../src/features/comments';
+import edit from '../src/features/edit';
 import forms from '../src/features/forms';
 import { flattenOptions } from '../src/features/pagetools/flatten';
 import protect from '../src/features/protect';
@@ -213,7 +214,14 @@ describe('removing hidden information from a PDF with comments from another app'
     await open(await contract([highlight, comment('Text', { IRT: true }), comment('Stamp', { F: 32 }), attached]));
     await app.appendFile({ name: 'annex.pdf', bytes: await contract([highlight]) });
     addNote();
-    expect(await removeHidden()).toMatchObject({ 'Comments and markups': '5 found', 'Attached files': '1 found' });
+    edit.install(app);
+    app.store.addObj(app.store.pages[0].id, { type: 'whiteout', x: 300, y: 120, w: 20, h: 20, comment: 'Hide the price' });
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': '6 found', 'Attached files': '1 found' });
+  });
+
+  it('counts replies only if they don’t answer a comment that counts', async () => {
+    await open(await contract([comment('Text', { IRT: 'link' }), comment('Highlight', { IRT: 'field' }), comment('Text', { IRT: true }), comment('FileAttachment', { IRT: true })]));
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': '2 found', 'Attached files': '1 found' });
   });
 
   it('counts those on the pages that are there, and on a copied page again', async () => {
@@ -223,6 +231,17 @@ describe('removing hidden information from a PDF with comments from another app'
     app.store.undo();
     app.store.removePages([app.store.pages[0].id, app.store.pages[1].id]);
     expect(await removeHidden()).toMatchObject({ 'Comments and markups': 'none found', 'Attached files': 'none found' });
+  });
+
+  it('counts the others if those of one page can’t be read', async () => {
+    const pdf = await PDFDocument.load(await contract([highlight, attached]));
+    const list = pdf.context.register(pdf.context.obj([pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Stamp', Rect: [0, 0, 9, 9] }))]));
+    pdf.getPage(1).node.set(N('Annots'), list);
+    // As in a damaged file, its table of objects leads to something else there.
+    const n = String(list.objectNumber);
+    const file = Buffer.from(await pdf.save({ useObjectStreams: false })).toString('latin1');
+    await open(new Uint8Array(Buffer.from(file.replace(`\n${n} 0 obj`, `\n${'9'.repeat(n.length)} 0 obj`), 'latin1')));
+    expect(await removeHidden()).toMatchObject({ 'Comments and markups': '2 found', 'Attached files': '1 found' });
   });
 
   it('says so when there are none', async () => {
@@ -278,15 +297,75 @@ describe('removing hidden information from a PDF with comments from another app'
     expect(inside).not.toContain(SAID);
   });
 
-  it('doesn’t keep that note on pages of the saved file that are inserted again, because the screen shows none there', async () => {
+  it('doesn’t take the comments in a file that was saved before for InkPad’s own', async () => {
     await open(await contract([highlight]));
     await removeHidden();
+    edit.install(app);
     addNote();
+    app.store.addObj(app.store.pages[0].id, { id: 'cover', type: 'whiteout', x: 300, y: 120, w: 20, h: 20, comment: 'Hide the price', author: 'Me' });
+    const OWN = ['Link', 'Popup', 'Text', 'Text', 'Text', 'Widget'];
+    expect((await save()).pages[0].has).toEqual(OWN);
+    // Somebody answers both, and the file is inserted into the same document.
+    const answered = await PDFDocument.load(disk!);
+    const { node } = answered.getPage(0);
+    for (const ref of node.Annots()!.asArray()) {
+      if ((answered.context.lookup(ref) as PDFDict).has(N('NM'))) node.addAnnot(answered.context.register(answered.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [0, 0, 9, 9], IRT: ref, Contents: PDFString.of(SAID) })));
+    }
+    await app.appendFile({ name: 'answered.pdf', bytes: await answered.save() });
+    const { pages, inside } = await save();
+    expect(pages.map((p) => p.has)).toEqual([OWN, [], [], ['Link', 'Widget'], [], []]);
+    expect(inside).not.toContain(SAID);
+    // Also with the note and the white-out on that page, as Replace Pages puts them there.
+    app.store.transact('Replace page', (s) => void s.pages[3].objs.push(...s.pages[0].objs.splice(0)));
+    const again = await save();
+    expect(again.pages.map((p) => p.has)).toEqual([['Link', 'Widget'], [], [], OWN, [], []]);
+    const notes = again.pdf.getPage(3).node.Annots()!.asArray().map((ref) => (again.pdf.context.lookup(ref) as PDFDict).get(N('Contents')) as PDFHexString | undefined);
+    expect(notes.map((text) => text?.decodeText())).toContain('Hide the price');
+    expect(again.inside).not.toContain(SAID);
+  });
+
+  it('leaves a comment on a white-out where it is in such a file if nothing is removed, instead of writing it twice', async () => {
+    edit.install(app);
+    await open(await contract([]));
+    app.store.addObj(app.store.pages[0].id, { id: 'cover', type: 'whiteout', x: 300, y: 120, w: 20, h: 20, comment: 'Hide the price' });
     await save();
     await app.appendFile({ name: 'saved.pdf', bytes: disk! });
-    const { pages } = await save();
+    app.store.transact('Replace page', (s) => void s.pages[3].objs.push(...s.pages[0].objs.splice(0)));
+    expect((await save()).pages[3].has).toEqual(['Link', 'Text', 'Widget']);
+  });
+
+  it('keeps InkPad’s own note if two pages share one list of comments', async () => {
+    const pdf = await PDFDocument.load(await contract([highlight]));
+    const [one, two] = pdf.getPages().map((p) => p.node);
+    const list = pdf.context.register(one.get(N('Annots'))!);
+    for (const node of [one, two]) node.set(N('Annots'), list);
+    await open(await pdf.save());
+    await removeHidden();
+    addNote();
+    const { pages, inside } = await save();
     expect(pages[0].has).toEqual(['Link', 'Popup', 'Text', 'Text', 'Widget']);
-    expect(pages[3].has).toEqual(['Link', 'Widget']);
+    expect(inside).not.toContain(SAID);
+  });
+
+  it('keeps it in an extract, too', async () => {
+    await open(await contract([highlight]));
+    await removeHidden();
+    app.store.addObj(app.store.pages[1].id, { type: 'note', x: 300, y: 80, w: 20, h: 20, text: 'Signed today' });
+    const res = (await app.exportPdf({ purpose: 'extract', pageIds: [app.store.pages[1].id] }))!;
+    expect((await read(res.bytes)).pages[0].has).toEqual(['Popup', 'Text']);
+  });
+
+  it('leaves the fields in their order, which other apps use for the Tab key', async () => {
+    const pdf = await PDFDocument.load(await contract([highlight]));
+    const page = pdf.getPage(0);
+    const choice = pdf.getForm().createRadioGroup('Choice');
+    for (const [i, name] of ['A', 'B'].entries()) choice.addOptionToPage(name, page, { x: 72 + i * 30, y: 400, width: 12, height: 12 });
+    pdf.getForm().createTextField('Last').addToPage(page, { x: 72, y: 300, width: 200, height: 24 });
+    const order = (file: PDFDocument) => file.getPage(0).node.Annots()!.asArray().map((ref) => ['Subtype', 'Rect'].map((key) => String((file.context.lookup(ref) as PDFDict).get(N(key)))).join(' '));
+    const before = order(pdf);
+    await open(await pdf.save());
+    await removeHidden();
+    expect(order((await save()).pdf)).toEqual(before.filter((what) => /Link|Widget/.test(what)));
   });
 
   it('finds comments that pages inherit, since pdf.js shows those too', async () => {

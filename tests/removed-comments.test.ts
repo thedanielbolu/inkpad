@@ -3,7 +3,7 @@
  * pdf-lib and pdf.js. There is no canvas here, so pdf.js only says what it would draw, and each canvas remembers that.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PDFDict, PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFObject, PDFString, StandardFonts } from 'pdf-lib';
 import { App } from '../src/core/app';
 import { installBuiltins } from '../src/core/builtins';
 import { loadPdf, pdfjs, type PDFDocumentProxy, type PDFPageProxy } from '../src/core/pdf';
@@ -32,7 +32,7 @@ async function contract({ form = true, name = 'Page' } = {}) {
   const ctx = pdf.context;
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const add = (page: number, Subtype: string, extra: Dict = {}) => {
-    const draw = ctx.stream(`BT /F0 9 Tf (${Subtype}) Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 20], Resources: { Font: { F0: font.ref } } });
+    const draw = ctx.flateStream(`BT /F0 9 Tf (${Subtype}) Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 20], Resources: { Font: { F0: font.ref } } });
     const AP = Subtype === 'Link' ? undefined : { N: ctx.register(draw) };
     pdf.getPage(page).node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype, Rect: [20, 100, 70, 120], F: 4, ...(AP && { AP }), ...extra })));
   };
@@ -55,22 +55,12 @@ async function contract({ form = true, name = 'Page' } = {}) {
 /** The words on each canvas. One without a size is empty. */
 const ink = new WeakMap<HTMLCanvasElement, string[]>();
 const on = (canvas: HTMLCanvasElement | null) => (canvas?.width && ink.get(canvas)) || [];
-/** How often a page was drawn, what to wait for before a drawing is finished, and how many are waiting for that. */
+/** How often a page was drawn, how often that was stopped, what to wait for before a drawing is finished, and how many are
+ * waiting for that. */
 let drawn = 0;
+let stopped = 0;
 let hold: Promise<void> | null = null;
 let held = 0;
-
-/**
- * What pdf.js is doing with a page. When it reads a page twice at a time, it can mix up the comments. In the app that
- * happens if it has to fetch something for them, such as a Japanese font (HANDOFF.md, Known problems). Here, in one
- * process, it happens every time. So each page is read for one at a time.
- */
-const busy = new WeakMap<PDFPageProxy, Promise<unknown>>();
-function inTurn<T>(page: PDFPageProxy, read: () => Promise<T>) {
-  const done = (busy.get(page) ?? Promise.resolve()).then(read, read);
-  busy.set(page, done);
-  return done;
-}
 
 /** Stands in for pdf.js drawing a page. Annotations with a canvas of their own go there if the caller collects those. */
 function draw(this: PDFPageProxy, o: any) {
@@ -80,7 +70,7 @@ function draw(this: PDFPageProxy, o: any) {
   let stop!: (err: Error) => void;
   const cancelled = new Promise<never>((_, reject) => (stop = reject));
   const paint = async () => {
-    const ops = await inTurn(this, () => this.getOperatorList({ annotationMode: o.annotationMode }));
+    const ops = await this.getOperatorList({ annotationMode: o.annotationMode });
     if (hold) held++;
     await hold;
     drawn++;
@@ -98,7 +88,11 @@ function draw(this: PDFPageProxy, o: any) {
       if (fn === showText) on(canvas).push(args[0].map((g: any) => g.unicode ?? '').join(''));
     });
   };
-  return { promise: Promise.race([paint(), cancelled]), cancel: () => stop(Object.assign(new Error(), { name: 'RenderingCancelledException' })) } as any;
+  const cancel = () => {
+    stopped++;
+    stop(Object.assign(new Error(), { name: 'RenderingCancelledException' }));
+  };
+  return { promise: Promise.race([paint(), cancelled]), cancel } as any;
 }
 
 /** Pixels that are the same only for the same words. */
@@ -170,11 +164,7 @@ beforeEach(() => {
     done({ words: on(this) } as any);
   });
   vi.spyOn(proxy, 'render').mockImplementation(draw);
-  const { getAnnotations } = proxy;
-  vi.spyOn(proxy, 'getAnnotations').mockImplementation(function (this: PDFPageProxy, ...args) {
-    return inTurn(this, () => getAnnotations.apply(this, args));
-  });
-  drawn = held = 0;
+  drawn = stopped = held = 0;
   hold = disk = null;
   away = () => false;
   watchers.clear();
@@ -276,6 +266,8 @@ async function duringDrawing(...steps: [step: () => Promise<unknown>, starts: nu
   }
   await new Promise((done) => setTimeout(done, 100));
   expect(held).toBe(steps.at(-1)![1]); // and no others
+  // pdf.js would read on for a moment, and the next drawing could lose a part of the comments.
+  expect(stopped).toBe(0);
   hold = null;
   go();
 }
@@ -362,19 +354,27 @@ describe('comments from another app', () => {
     const pdf = await PDFDocument.load(await contract({ form: false }));
     const { node } = pdf.getPage(0);
     const attachment = node.Annots()!.asArray().at(-1)!;
-    node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [20, 100, 70, 120], F: 4, IRT: attachment, T: PDFString.of('Ada'), Contents: PDFString.of('See sheet 2') })));
+    (pdf.context.lookup(attachment) as PDFDict).set(PDFName.of('T'), PDFString.of('Cy'));
+    const add = (Subtype: string, IRT: PDFObject, extra = {}) => {
+      const ref = pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype, Rect: [20, 100, 70, 120], F: 4, IRT, ...extra }));
+      node.addAnnot(ref);
+      return ref;
+    };
+    add('Text', add('Text', attachment, { T: PDFString.of('Ada') })); // a reply, and one to that
+    add('Square', attachment, { RT: 'Group', T: PDFString.of('Hedy') });
     await open(await pdf.save());
     const list = () => find('.comments-card').map((card) => card.getAttribute('aria-label')!.replace('unknown author, ', '')).sort();
     const others = ['Highlight by Grace, page 1', 'Note by page 1', 'Stamp by page 2'];
-    await soon(() => expect(list()).toEqual(['Attachment by page 1, 1 reply', ...others]));
+    await soon(() => expect(list()).toEqual(['Attachment by Cy, page 1, 1 reply', ...others]));
+    await removeHidden();
+    await soon(() => expect(list()).toEqual([])); // the reply is a comment as well
     await removeHidden(['Attached files']);
-    const left = ['Highlight by Grace, page 1', 'Note by Ada, page 1', 'Note by page 1', 'Stamp by page 2'];
-    await soon(() => expect(list()).toEqual(left));
+    // pdf.js doesn't tell who drew the rectangle as long as it is grouped with the file. It must not say "by Cy".
+    const left = (who: string) => ['Highlight by Grace, page 1', 'Note by Ada, page 1, 1 reply', 'Note by page 1', `Rectangle by ${who}page 1`, 'Stamp by page 2'];
+    await soon(() => expect(list()).toEqual(left('')));
     expect(await app.save()).toBe(true);
     await open(disk!);
-    await soon(() => expect(list()).toEqual(left));
-    await removeHidden();
-    await soon(() => expect(list()).toEqual([]));
+    await soon(() => expect(list()).toEqual(left('Hedy, ')));
   });
 
   it('show again in the next document', async () => {
@@ -484,9 +484,9 @@ describe('a change that comes while pages are still being drawn', () => {
     let answer!: () => void;
     let asked = 0;
     const answered = new Promise<void>((done) => (answer = done));
-    const ask = vi.mocked(proxy.getAnnotations).getMockImplementation()!;
-    vi.mocked(proxy.getAnnotations).mockImplementation(async function (this: PDFPageProxy, ...args) {
-      const all = await ask.apply(this, args);
+    const { getAnnotations } = proxy;
+    vi.spyOn(proxy, 'getAnnotations').mockImplementation(async function (this: PDFPageProxy, ...args) {
+      const all = await getAnnotations.apply(this, args);
       if (args[0]?.intent === 'print') {
         asked++;
         await answered;

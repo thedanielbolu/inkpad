@@ -19,6 +19,7 @@ import {
   PDFFont,
   PDFImage,
   PDFName,
+  PDFObject,
   PDFPage,
   PDFRef,
   StandardFonts,
@@ -68,6 +69,14 @@ export interface ExportResult {
   /** True if pages had to be rasterised as a fallback. */
   rasterized: boolean;
 }
+
+const written = new WeakMap<PDFDocument, Set<PDFObject>>();
+
+/**
+ * The annotations that a document got while it was being exported, for the objects on its pages (`ctx.addAnnotation`). All
+ * others come from the opened files, whatever their names say.
+ */
+export const ownAnnotations = (pdf: PDFDocument): ReadonlySet<PDFObject> => written.get(pdf) ?? new Set();
 
 export type FontFamily = 'helvetica' | 'times' | 'courier';
 
@@ -328,6 +337,7 @@ async function build(app: App, opts: ExportOptions, warnings: string[], rasterId
   const primaryId = store.primarySourceId;
   const primaryDoc = primaryId && used.has(primaryId) ? loaded.get(primaryId) ?? null : null;
   const out = primaryDoc || (await PDFDocument.create());
+  written.set(out, new Set());
   const originals = primaryDoc ? primaryDoc.getPages() : [];
 
   // 3. Decide mode per page and obtain pdf-lib pages.
@@ -593,6 +603,7 @@ async function makeCtx(
       const obj = out.context.obj({ Type: 'Annot', ...dict, P: pdfPage.ref } as any);
       const ref = out.context.register(obj);
       pdfPage.node.addAnnot(ref);
+      written.get(out)?.add(ref);
       return ref;
     },
   };
