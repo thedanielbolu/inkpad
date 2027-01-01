@@ -158,6 +158,9 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 - **Icons** are Lucide. Mercury asks for SF Symbols, which web content can't draw.
 - The Mac build sets `identity: null` and `hardenedRuntime: false`. The release workflow
   disables identity discovery. The current apps fail Gatekeeper distribution checks.
+- **GitHub's check** can fail at random although all tests pass, with “window is not defined” after
+  `tests/touch-viewer.test.ts`. That file can end while the viewer still waits for its turn to draw. Seen once. If it happens,
+  run the check again. Waiting a moment at the end of that file would fix it.
 
 ## Decisions to keep
 
@@ -214,7 +217,8 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   with mouse clicks: the same checks as on 2026-12-27. In the web build in Chromium and in WebKit: remove, undo, redo, turn
   off, only attached files, typing into a field, saving and Compare, and in Chromium a restored draft. Random steps in the Mac
   app and in WebKit, with every picture looked at after each round. The scripts are not in this repository.
-- One touch test failed once while the build ran at the same time. It passed every time after that.
+- One touch test failed once while the build ran at the same time. It passed every time after that. GitHub's check failed
+  once, on a commit that only changed this note. The last entry of Known problems says why. `main` can have the same.
 - Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2027-01-01 · Claude · `main` · Website updated with PR #10, PR #11 and PR #13
