@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PDFDocument, PDFName, PDFRawStream, PDFRef, StandardFonts } from 'pdf-lib';
-import { SAVE_OPTS, dedupeStreams, measureImages, mul, recompressStreams, removeUnreachable, targetSize, tokenize } from '../src/features/convert/optimize';
+import { PDFDocument, PDFName, PDFRawStream, PDFRef, StandardFonts, drawObject } from 'pdf-lib';
+import { collectGarbage } from '../src/core/garbage';
+import { SAVE_OPTS, dedupeStreams, measureImages, mul, recompressStreams, targetSize, tokenize } from '../src/features/convert/optimize';
 
 /** Minimal baseline JPEG header that pdf-lib can embed (SOF0 with size, 3 components). */
 function jpeg(w: number, h: number): Uint8Array {
@@ -55,7 +56,7 @@ describe('convert: content stream scanning', () => {
 });
 
 describe('convert: lossless optimisation', () => {
-  it('removes unreachable objects and merges identical streams', async () => {
+  it('merges identical streams after what nothing needs is gone', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([300, 300]);
     const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -65,10 +66,12 @@ describe('convert: lossless optimisation', () => {
     const a = ctx.register(ctx.stream(data, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1] }));
     const b = ctx.register(ctx.stream(data, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1] }));
     page.node.normalizedEntries().Resources.set(PDFName.of('XObject'), ctx.obj({ A: a, B: b }));
+    page.pushOperators(drawObject('A'), drawObject('B'));
     ctx.register(ctx.obj({ Orphan: true }));
     const loaded = await PDFDocument.load(await doc.save({ useObjectStreams: false }));
     const before = loaded.context.enumerateIndirectObjects().length;
-    expect(removeUnreachable(loaded)).toBeGreaterThanOrEqual(1);
+    collectGarbage(loaded);
+    expect(loaded.context.enumerateIndirectObjects().length).toBeLessThan(before);
     expect(dedupeStreams(loaded)).toBe(1);
     expect(loaded.context.enumerateIndirectObjects().length).toBeLessThanOrEqual(before - 2);
     const xo = loaded.getPage(0).node.normalizedEntries().Resources.lookup(PDFName.of('XObject')) as any;

@@ -8,10 +8,12 @@
  */
 import {
   AnnotationFlags,
+  PDFAcroForm,
   PDFArray,
   PDFBool,
   PDFDict,
   PDFDocument,
+  PDFForm,
   PDFHexString,
   PDFName,
   PDFNumber,
@@ -34,13 +36,14 @@ import {
   type PDFDropdown,
   type PDFField,
   type PDFFont,
-  type PDFForm,
+  type PDFObject,
   type PDFOptionList,
   type PDFPage,
   type PDFRadioGroup,
   type PDFTextField,
 } from 'pdf-lib';
 import type { ExportCtx } from '../../core/export';
+import { reader } from '../../core/garbage';
 import { DATE_FORMAT, KINDS, fontSizeOf, matchChoice, normKind, optionList, sanitizeName, uniqueName, type FieldKind, type FormFieldObj } from './model';
 
 export type PdfRect = [number, number, number, number];
@@ -67,6 +70,70 @@ export function widgetPlacement(rect: PdfRect, rot: number, bw: number) {
   }
 }
 
+/**
+ * The fields of a form. pdf-lib lists none of them if there is one that it can't handle, such as one without a type or one
+ * that isn't there. Then this lists the others.
+ */
+function fieldsOf(pdf: PDFDocument): PDFField[] {
+  const form = pdf.getForm();
+  try {
+    return form.getFields();
+  } catch {
+    /* one at a time, then */
+  }
+  const { dict, list } = reader(pdf.context);
+  const fields: PDFField[] = [];
+  const seen = new Set<PDFDict>();
+  const read = (v: PDFObject) => {
+    const d = dict(v);
+    if (!d || seen.has(d)) return;
+    seen.add(d);
+    const kids = list(d.get(PDFName.of('Kids')));
+    if (kids.some((k) => dict(k)?.has(PDFName.of('T')))) return kids.forEach(read); // a group of fields
+    try {
+      fields.push(...PDFForm.of(PDFAcroForm.fromDict(pdf.context.obj({ Fields: [v] })), pdf).getFields());
+    } catch (err) {
+      console.warn('[inkpad] forms: a field stays as it is, because pdf-lib can not handle it', err);
+    }
+  };
+  list(form.acroForm.dict.get(PDFName.of('Fields'))).forEach(read);
+  return fields;
+}
+
+/**
+ * Do something with a field as if it had only those boxes (widgets) that can be drawn. pdf-lib fails if one isn't there or
+ * doesn't say where it is. Some fields have no box at all, only a name and a value: then there is nothing to do.
+ */
+function withBoxes(field: PDFField, fn: () => void) {
+  const d = field.acroField.dict;
+  const { look, dict, list } = reader(d.context);
+  const hasPlace = (box: PDFDict | undefined) => {
+    const rect = list(box?.get(PDFName.of('Rect')));
+    return rect.length === 4 && rect.every((n) => look(n) instanceof PDFNumber);
+  };
+  const all = d.get(PDFName.of('Kids'));
+  const kids = list(all);
+  const boxes = kids.filter((k) => hasPlace(dict(k)));
+  if (kids.length ? !boxes.length : !hasPlace(d)) return;
+  if (boxes.length < kids.length) d.set(PDFName.of('Kids'), d.context.obj(boxes));
+  try {
+    fn();
+  } finally {
+    if (all) d.set(PDFName.of('Kids'), all);
+  }
+}
+
+/** Let pdf-lib draw a field if it doesn't look like its value yet. Throws if pdf-lib can't. */
+function drawField(field: PDFField, font: PDFFont | undefined) {
+  let needed = true;
+  try {
+    needed = field.needsAppearancesUpdate();
+  } catch {
+    /* what it looks like now can't be read */
+  }
+  if (needed) (field as any).defaultUpdateAppearances(font);
+}
+
 interface Created {
   kind: FieldKind;
   name: string;
@@ -90,7 +157,7 @@ function runFor(out: PDFDocument): Run {
   if (!run) {
     const form = out.getForm();
     const existing = new Set<string>();
-    for (const f of form.getFields()) {
+    for (const f of fieldsOf(out)) {
       try {
         existing.add(f.getName());
       } catch {
@@ -345,7 +412,7 @@ function appearanceMatrix(out: PDFDocument, apRef: PDFRef, r: { x: number; y: nu
  * flattened (they are left in place).
  */
 export function flattenForm(pdf: PDFDocument): number {
-  if (!pdf.catalog.lookup(PDFName.of('AcroForm'))) return 0;
+  if (!(pdf.catalog.lookup(PDFName.of('AcroForm')) instanceof PDFDict)) return 0;
   const form = pdf.getForm();
   const anyForm = form as any;
   let font: PDFFont | undefined;
@@ -354,34 +421,37 @@ export function flattenForm(pdf: PDFDocument): number {
   } catch {
     font = undefined;
   }
-  const fields = form.getFields();
+  const fields = fieldsOf(pdf);
   for (const f of fields) {
     try {
-      if (f.needsAppearancesUpdate()) (f as any).defaultUpdateAppearances(font);
+      withBoxes(f, () => drawField(f, font));
     } catch (err) {
       console.warn('[inkpad] forms: could not update appearance of', safeName(f), err);
     }
   }
   let failed = 0;
+  const flatten = (field: PDFField) => {
+    for (const widget of field.acroField.getWidgets()) {
+      const flags = widget.getFlags();
+      const hidden = (flags & AnnotationFlags.Hidden) !== 0 || (flags & AnnotationFlags.NoView) !== 0;
+      const page: PDFPage = anyForm.findWidgetPage(widget);
+      if (hidden) continue;
+      let apRef: PDFRef | null = null;
+      try {
+        apRef = anyForm.findWidgetAppearanceRef(field, widget);
+      } catch {
+        apRef = null; // no appearance (e.g. an empty signature field): nothing to draw
+      }
+      if (!apRef) continue;
+      const key = page.node.newXObject('FlatWidget', apRef);
+      const m = appearanceMatrix(pdf, apRef, widget.getRectangle());
+      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(m[0], m[1], m[2], m[3], m[4], m[5]), drawObject(key), popGraphicsState());
+    }
+    removeField(pdf, form, field);
+  };
   for (const field of fields) {
     try {
-      for (const widget of field.acroField.getWidgets()) {
-        const flags = widget.getFlags();
-        const hidden = (flags & AnnotationFlags.Hidden) !== 0 || (flags & AnnotationFlags.NoView) !== 0;
-        const page: PDFPage = anyForm.findWidgetPage(widget);
-        if (hidden) continue;
-        let apRef: PDFRef | null = null;
-        try {
-          apRef = anyForm.findWidgetAppearanceRef(field, widget);
-        } catch {
-          apRef = null; // no appearance (e.g. an empty signature field): nothing to draw
-        }
-        if (!apRef) continue;
-        const key = page.node.newXObject('FlatWidget', apRef);
-        const m = appearanceMatrix(pdf, apRef, widget.getRectangle());
-        page.pushOperators(pushGraphicsState(), concatTransformationMatrix(m[0], m[1], m[2], m[3], m[4], m[5]), drawObject(key), popGraphicsState());
-      }
-      removeField(pdf, form, field);
+      withBoxes(field, () => flatten(field));
     } catch (err) {
       failed++;
       console.warn('[inkpad] forms: could not flatten field', safeName(field), err);
@@ -396,13 +466,13 @@ export function flattenForm(pdf: PDFDocument): number {
 }
 
 /**
- * pdf-lib regenerates missing / outdated field appearances when saving, and one field it cannot draw
- * (text outside the standard fonts' character set) makes the whole save fail. Pre-run that update one
- * field at a time; a field that fails gets empty appearances and /NeedAppearances so readers draw it.
- * Returns the number of fields left to the reader.
+ * Draw the fields whose appearance is missing or outdated, one field at a time. The export doesn't let pdf-lib do that
+ * when it saves, because one field that it can't draw makes the whole save fail there. Here such a field (text outside
+ * the standard fonts' character set) gets empty appearances and /NeedAppearances, so readers draw it. A field without a
+ * box stays as it is. Returns the number of fields left to the reader.
  */
 export function guardAppearances(pdf: PDFDocument): number {
-  if (!pdf.catalog.lookup(PDFName.of('AcroForm'))) return 0;
+  if (!(pdf.catalog.lookup(PDFName.of('AcroForm')) instanceof PDFDict)) return 0;
   const form = pdf.getForm();
   let font: PDFFont | undefined;
   try {
@@ -411,25 +481,27 @@ export function guardAppearances(pdf: PDFDocument): number {
     return 0;
   }
   let deferred = 0;
-  for (const field of form.getFields()) {
-    let needs = false;
+  const leaveToReader = (field: PDFField) => {
+    deferred++;
     try {
-      needs = field.needsAppearancesUpdate();
-      if (needs) (field as any).defaultUpdateAppearances(font);
-    } catch {
-      if (!needs) continue;
-      deferred++;
-      try {
-        for (const w of field.acroField.getWidgets()) {
-          const r = w.getRectangle();
-          const empty = pdf.context.formXObject([], { BBox: [0, 0, r.width, r.height], Resources: {} });
-          if (!(w.getAppearances()?.normal instanceof PDFStream)) w.setNormalAppearance(pdf.context.register(empty));
-        }
-        needAppearances(form, field);
-      } catch (err) {
-        console.warn('[inkpad] forms: could not prepare field', safeName(field), err);
+      for (const w of field.acroField.getWidgets()) {
+        const r = w.getRectangle();
+        const empty = pdf.context.formXObject([], { BBox: [0, 0, r.width, r.height], Resources: {} });
+        if (!(w.getAppearances()?.normal instanceof PDFStream)) w.setNormalAppearance(pdf.context.register(empty));
       }
+      needAppearances(form, field);
+    } catch (err) {
+      console.warn('[inkpad] forms: could not prepare field', safeName(field), err);
     }
+  };
+  for (const field of fieldsOf(pdf)) {
+    withBoxes(field, () => {
+      try {
+        drawField(field, font);
+      } catch {
+        leaveToReader(field);
+      }
+    });
   }
   return deferred;
 }

@@ -13,8 +13,8 @@ stop. The rules are in [AGENTS.md](AGENTS.md).
 
 Last updated 2026-12-27 by Claude.
 
-- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus five changes
-  from 2026-12-27, all merged at the owner's request. Typecheck, all 604 tests and the build pass.
+- `main` is at v0.4.0 ([PR #4](https://github.com/thedanielbolu/inkpad/pull/4), merged on 2026-12-24) plus seven changes
+  from 2026-12-27, all merged at the owner's request. Typecheck, all 679 tests and the build pass.
   - [PR #7](https://github.com/thedanielbolu/inkpad/pull/7) makes Remove Hidden Information work on PDFs with comments
     from another app. The pages stay text and the comments are really gone.
   - [PR #8](https://github.com/thedanielbolu/inkpad/pull/8) makes sure that nothing of a missing page stays in a file:
@@ -26,12 +26,10 @@ Last updated 2026-12-27 by Claude.
   - [PR #5](https://github.com/thedanielbolu/inkpad/pull/5) adds touch and stylus support for iPad, for both looks. It is
     the first step towards an iPad app. It was tried in Safari on Apple's iPad simulator, and everything found there is
     fixed and checked again.
-- `fix/links-on-inserted-pages` keeps links between pages working when these are inserted, duplicated or combined.
-  [PR #11](https://github.com/thedanielbolu/inkpad/pull/11) is open and ready to merge when the owner decides. Typecheck,
-  all 625 tests and the build pass.
-- [PR #10](https://github.com/thedanielbolu/inkpad/pull/10), which fixes three ways in which saving made a PDF worse, is
-  open too. The copy of this note on `fix/saving-loses-nothing` describes it. Merged with PR #11, typecheck and all 679
-  tests pass.
+  - [PR #11](https://github.com/thedanielbolu/inkpad/pull/11) keeps links between pages working when these are inserted,
+    duplicated or combined.
+  - [PR #10](https://github.com/thedanielbolu/inkpad/pull/10) fixes three ways in which saving made a PDF worse: with pages
+    that inherit from the page tree, with a form field that can't be drawn, and in Reduce File Size.
 - The [web editor](https://thedanielbolu.github.io/inkpad/) is public on GitHub Pages. It was last updated from `main`
   (`6c97b80`) on 2026-12-27 and has PR #5 to PR #9.
 - Both Mac downloads are linked from the start screen and the README. They don't have these changes yet.
@@ -50,16 +48,17 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 ## Next up
 
-1. The website has PR #5 to PR #9. Ask the owner before running `pages.yml` from `main` again, for example once PR #10
-   is in.
-2. Publish a Mac release with PR #6, PR #7, PR #8 and PR #9 soon. Mac 0.4.0 still leaves data of missing pages in files,
-   and breaks the signature whenever a signed file is saved. The owner decides whether to tell users. See Known problems.
+1. The website has PR #5 to PR #9 and needs an update for PR #10 and PR #11. Ask the owner before running `pages.yml` from
+   `main`.
+2. Publish a Mac release with PR #6 to PR #11 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
+   signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
+   tell users. See Known problems.
 3. Take removed comments off the screen as well. See Known problems.
-4. PR #10 and PR #11 wait for the owner's decision. Any order works. Only this note conflicts: keep the log entries of
-   both. PR #10 fixes what pages inherit, fields without a box, and Reduce File Size. PR #11 fixes links on inserted pages.
-5. Once both are in, two small changes make copied pages complete. Call `detachPages(src)` before `copyPages` in
-   `mergeFiles()`, for pages that inherit some of their fonts. And in `copy()` of `src/core/copypages.ts`, use
-   `replaceRefs()` from `src/core/garbage.ts` for objects that pdf-lib can't read. Without that, a page can lose a font.
+4. Two small changes make copied pages complete, now that PR #10 and PR #11 are both in. Call `detachPages(src)` before
+   `copyPages` in `mergeFiles()`, for pages that inherit some of their fonts. And in `copy()` of `src/core/copypages.ts`, use
+   `replaceRefs()` from `src/core/garbage.ts` for objects that pdf-lib can't read. Without that, a page can lose a font or
+   an image. See Known problems.
+5. Keep the values that flattening a form can lose. See Known problems.
 6. Keep hidden layers hidden on copied pages, and give inserted pages the right alternative texts. See Known problems.
 7. Try touch on a real iPad in Safari, with a finger, an Apple Pencil and a resting hand. The website has it
    now, so that takes nothing but its address.
@@ -90,6 +89,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   Chromium and Apple's Quartz, and with one from a script that writes links the way LaTeX does.
 - PDFs with videos or sounds that Acrobat, InDesign or PowerPoint wrote. Tested with files made the way the PDF standard
   describes.
+- Nested page trees with entries, fields without a box and objects that pdf-lib can't read, as other apps write them.
+  Tested with files made by a script, most of them from PDFs that come with macOS.
 - PDFs signed with Acrobat or another app. Saving was tested with files signed by InkPad, and by a script for the
   password-protected ones.
 - Third-party certificate readers and trust chains, simultaneous crashes in multiple windows
@@ -119,10 +120,11 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
   them on screen until then, so nobody notices. The export doesn't add the layers of copied pages to the document's list.
 - **Alternative texts of an inserted page** are those of a page of the open document, if that is an accessible PDF. The
   page keeps a number that only has a meaning in the tags of the document it comes from.
-- **Pages that inherit** fonts, images or their size from the middle of the page tree lose them when the PDF is saved.
-  None of the 136 PDFs from macOS is like that.
-- **A form field without a box** makes InkPad save all pages as images, unless pages are left out.
-- **Reduce File Size** deletes what only objects lead to that pdf-lib can't read. `src/core/garbage.ts` handles that.
+- **Inserted and combined pages** lose a font or an image if only an object leads to it that pdf-lib can't read. That object
+  is copied with the numbers of its old document. Combining files also loses fonts that a page gets from a node above it
+  although it has a list of its own. Both are rare. Next up says how to fix them.
+- **Flattening a form** loses a value without a warning if it isn't drawn yet and has letters that pdf-lib's fonts don't
+  have, such as Greek or Japanese ones. Saving without flattening keeps it.
 - **Remove Hidden Information** takes comments from other apps out of the saved file, but they stay on screen until
   that file is opened again.
 - **Find and copy** still see text under an applied redaction until the file is saved. Exports don't.
@@ -167,6 +169,14 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Merged with PR #5, PR #9 and PR #11
+
+- Merged `main` into the branch after PR #11 went in, because the owner wants PR #10 merged too. Only this note conflicted.
+  It describes `main` with PR #10 already. The code is that of `main` plus the changes of PR #10, line for line.
+- On the merged code: typecheck, 679/679 tests and the build. Also the checks in the Mac app that are listed under “Three
+  ways in which saving made a PDF worse”, with the same results. Not repeated: the comparison of 330 files.
+- Left: the website, a Mac release, and what Next up says. No deployment, no version change.
 
 ### 2026-12-27 · Claude · `docs/site-update-2` · Website updated with PR #5, PR #6 and PR #9
 
@@ -240,6 +250,33 @@ Newest first. Add your entry at the top and leave other agents' entries alone.
   conflicted. It describes `main` with PR #9 already.
 - On the merged code: typecheck, 604/604 tests and the build, and the checks in the Mac app from the entry below again.
 - Left: the website, a Mac release, and what Not tested says. No deployment, no version change.
+
+### 2026-12-27 · Claude · `fix/saving-loses-nothing` · Three ways in which saving made a PDF worse
+
+- Pages lost the fonts, images and size that they inherit from nodes in the middle of the page tree, mostly without a
+  warning. Now each page gets its own when a file is loaded ([pagetree.ts](src/core/pagetree.ts)). That also stops a crop
+  box on the root from cropping pages of another PDF.
+- One field without a box or a type, or one that is listed but isn't there, turned all pages into images and removed the
+  whole form. The export doesn't let pdf-lib draw fields any more. The forms feature has done it by then, and leaves
+  alone what can't be drawn. Flattening works with such forms too.
+- Reduce File Size uses the clean-up of the export now. It keeps what unreadable objects lead to, and drops what pages
+  list but never draw. The clean-up also puts new numbers into unreadable objects. Otherwise qpdf refuses to set a
+  password on a small file.
+- Files keep their size: 5 bytes more at most for the ordinary ones below, and reduced ones are a little smaller.
+- Added 54 tests in [saving.test.ts](tests/saving.test.ts) and [convert-reduce.test.ts](tests/convert-reduce.test.ts).
+  They run the real export, the command, pdf.js and qpdf. 47 fail without the fixes, the others guard what must not
+  change. I also broke 45 parts of it one at a time, and a test failed each time.
+- On `8cc21e9`: typecheck, 523/523 tests and the build. 330 files, old code against new: 110 PDFs that come with macOS,
+  the same with their page entries moved to nested nodes, and the same with one object made unreadable. Saved, reduced,
+  and saved with an inserted page. In pdf.js every page is like its source. In PDFKit the saved and the reduced ones have
+  the same pixels. The old code lost something in all 110 nested ones and in 15 with an unreadable object. The scripts are
+  not in this repository.
+- Also on `8cc21e9`, in the Mac app from source through its menus, with a script answering the file dialogs: a nested PDF
+  and one with a crop box on the root, each saved with an inserted page. A form with a hidden field, filled in, saved and
+  flattened. Reduce File Size at both levels with a password. Checked with PDFKit, pdf.js and `qpdf --check`. The old
+  code failed in each of these.
+- Merged with all other open branches in a scratch copy: typecheck and 672/672 tests.
+- Left: the owner's decision, and what Next up and Not tested say. No merge, no deployment, no version change.
 
 ### 2026-12-27 · Claude · `fix/media-of-missing-pages` · Videos, sounds and files leave with their page
 
