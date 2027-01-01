@@ -7,8 +7,8 @@
  *
  * Here everything that leads to a page leads to the copy that is shown, and links say themselves which page that is.
  */
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNull, PDFNumber, PDFPage, PDFPageLeaf, PDFRef, PDFStream, type PDFObject } from 'pdf-lib';
-import { N, is, isText, latin1, reader, type Value } from './garbage';
+import { PDFArray, PDFDict, PDFDocument, PDFInvalidObject, PDFName, PDFNull, PDFNumber, PDFPage, PDFPageLeaf, PDFRef, PDFStream, type PDFObject } from 'pdf-lib';
+import { N, is, isText, latin1, reader, replaceRefs, type Value } from './garbage';
 import { placesIn } from './leftovers';
 
 /**
@@ -85,6 +85,7 @@ export function copyPages(to: PDFDocument, from: PDFDocument, indices: number[],
         return ref;
       }
       if (v instanceof PDFArray) return to.context.obj(v.asArray().map(copy));
+      if (v instanceof PDFInvalidObject) return replaceRefs(v, copy); // what it mentions has other numbers in `to`
       const o = v.clone(to.context);
       const [d, was] = o instanceof PDFStream ? [o.dict, (v as PDFStream).dict] : [o, v];
       if (!(d instanceof PDFDict && was instanceof PDFDict)) return o;

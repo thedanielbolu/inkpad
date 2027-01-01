@@ -5,6 +5,7 @@
 import { PDFDocument } from 'pdf-lib';
 import type { App } from '../../core/app';
 import { copyPages } from '../../core/copypages';
+import { detachPages } from '../../core/pagetree';
 import type { OpenedFile, Source } from '../../core/types';
 import { looksLikePdf, sniffImage, stripExt } from '../../core/util';
 
@@ -104,6 +105,7 @@ export async function mergeFiles(app: App, files: OpenedFile[], onProgress?: (f:
       if (/encrypt/i.test(String(err?.message || err))) throw new Error(`“${f.name}” is password-protected. Open it and remove the protection first, or add it to the open document instead.`);
       throw err;
     }
+    detachPages(src);
     copyPages(out, src, src.getPageIndices()).forEach((p) => out.addPage(p));
     await new Promise((r) => setTimeout(r, 0));
   }

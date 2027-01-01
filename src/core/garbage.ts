@@ -59,13 +59,31 @@ export const latin1 = (bytes: Uint8Array) => {
   return s;
 };
 
-/** References in an object that pdf-lib could not read, and therefore writes as it is. All, or only those after `key`. */
-export function refsIn(o: Value, key?: string): PDFRef[] {
-  if (!(o instanceof PDFInvalidObject)) return [];
+const bytesOf = (o: PDFInvalidObject) => {
   const bytes = new Uint8Array(o.sizeInBytes());
   o.copyBytesInto(bytes, 0);
-  const found = latin1(bytes).matchAll(new RegExp(`${key ? `/${key}\\s*` : ''}\\b(\\d+)\\s+(\\d+)\\s+R\\b`, 'g'));
+  return bytes;
+};
+const REF = '\\b(\\d+)\\s+(\\d+)\\s+R\\b';
+
+/** References in an object that pdf-lib could not read. All, or only those after `key`. */
+export function refsIn(o: Value, key?: string): PDFRef[] {
+  if (!(o instanceof PDFInvalidObject)) return [];
+  const found = latin1(bytesOf(o)).matchAll(new RegExp((key ? `/${key}\\s*` : '') + REF, 'g'));
   return [...found].map((m) => PDFRef.of(Number(m[1]), Number(m[2])));
+}
+
+/** The same object with other references. In a stream, only what comes before the data has any. */
+export function replaceRefs(o: PDFInvalidObject, to: (ref: PDFRef) => PDFObject) {
+  const bytes = bytesOf(o);
+  const text = latin1(bytes);
+  const data = text.search(/>>\s*stream\b/);
+  const before = data < 0 ? text : text.slice(0, data);
+  const after = before.replace(new RegExp(REF, 'g'), (_, n, g) => String(to(PDFRef.of(Number(n), Number(g)))));
+  const out = new Uint8Array(after.length + bytes.length - before.length);
+  out.set(Uint8Array.from(after, (c) => c.charCodeAt(0)));
+  out.set(bytes.subarray(before.length), after.length);
+  return PDFInvalidObject.of(out);
 }
 
 /** What is in a stream, or undefined if that can't be told. */
@@ -217,8 +235,12 @@ export function collectGarbage(pdf: PDFDocument, gone: Set<PDFObject> = new Set(
       const o = todo.pop()!;
       if (o instanceof PDFRef) add(look(o));
       else if (o instanceof PDFArray) o.asArray().forEach(add);
-      else if (o instanceof PDFInvalidObject) refsIn(o).forEach(add);
-      else {
+      else if (o instanceof PDFInvalidObject) {
+        refsIn(o).forEach(add);
+        // If it draws and has no list of its own, nobody knows what it picks from that of the page.
+        const text = latin1(bytesOf(o));
+        if (/\/(BBox|CharProcs)\b/.test(text) && !/\/Resources\b/.test(text)) loose = null;
+      } else {
         const d = o instanceof PDFStream ? o.dict : (o as PDFDict);
         const done = resourcesOf(o, d);
         for (const [key, v] of d.entries()) if (!done || key !== N(done)) add(v);
@@ -245,19 +267,11 @@ export function collectGarbage(pdf: PDFDocument, gone: Set<PDFObject> = new Set(
 export function renumber(pdf: PDFDocument) {
   const { context: ctx } = pdf;
   const all = ctx.enumerateIndirectObjects();
-  // Objects that pdf-lib could not read are written as they are, so the numbers they mention have to stay.
-  const fixed = new Set(all.flatMap(([, o]) => refsIn(o).map((ref) => ref.objectNumber)));
-  const renamed = new Map<PDFObject, PDFRef>();
-  let n = 0;
-  for (const [ref] of all) {
-    if (fixed.has(ref.objectNumber)) continue;
-    do n++;
-    while (fixed.has(n));
-    renamed.set(ref, PDFRef.of(n));
-  }
+  const renamed = new Map<PDFObject, PDFRef>(all.map(([ref], i) => [ref, PDFRef.of(i + 1)]));
   const seen = new Set<PDFObject>();
   const rename = (v: PDFObject): PDFObject => {
-    if (v instanceof PDFRef) return renamed.get(v) ?? (ctx.lookup(v) ? v : PDFNull);
+    if (v instanceof PDFRef) return renamed.get(v) ?? PDFNull;
+    if (v instanceof PDFInvalidObject) return replaceRefs(v, rename);
     if (!seen.has(v)) {
       seen.add(v);
       if (v instanceof PDFStream) rename(v.dict);
@@ -272,11 +286,11 @@ export function renumber(pdf: PDFDocument) {
     }
     return v;
   };
-  for (const [, o] of all) rename(o);
+  const objects = all.map(([, o]) => rename(o));
   for (const [key, v] of Object.entries(ctx.trailerInfo)) if (v) ctx.trailerInfo[key as 'Root'] = rename(v);
   for (const [ref] of all) ctx.delete(ref);
   ctx.largestObjectNumber = 0;
-  for (const [ref, o] of all) ctx.assign(renamed.get(ref) ?? ref, o);
+  objects.forEach((o, i) => ctx.assign(PDFRef.of(i + 1), o));
 }
 
 /** Take the layers that nothing is on out of the list of layers. One with others below it in the menu stays for them. */

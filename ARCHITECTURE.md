@@ -12,6 +12,7 @@ src/
     types.ts           Source, Page, Obj, DocState, TextItem, Rect, OpenedFile
     registry.ts        Extension-point interfaces (Tool, ObjectType, Panel, View, PageLayer, Command, hooks)
     export.ts          PDF writer (pdf-lib) + ExportCtx drawing helpers
+    pagetree.ts        Writes onto each page what it inherits from the page tree
     leftovers.ts       Takes everything out of a file that belongs to pages it no longer has
     garbage.ts         Deletes the PDF objects that nothing needs and numbers the others again
     copypages.ts       Copies pages so that the links between them still work
@@ -165,6 +166,12 @@ text), `finalizeDoc`, `postProcess` (encryption ~800, digital signature 1000 = l
 out finished bytes, and nothing is built: a signed file is saved unchanged until the state differs from the one it was
 opened with. So keep what a save writes in the state, or emit `externalChange` when it changes.
 
+A page can inherit its fonts and images, its size and its rotation from the nodes above it in the page tree.
+`detachPages` writes all that onto the pages as soon as a file is loaded, so they can go anywhere after that.
+
+pdf-lib is told not to draw form fields when it saves, because one field that it can't draw makes the whole save fail.
+The forms feature draws them in `finalizeDoc`, before all other hooks. A hook that changes a field has to draw it itself.
+
 Once a file is built, it is opened again and compared with its source. If a page draws less than before, all pages are
 saved as images. So a hook that takes annotations out on purpose has to name them in `opts.removedAnnotations`, from
 `beforeExport`. They are then left out of that comparison and of page images. Don't skip the check instead. Tell the
@@ -172,7 +179,8 @@ screen the same with `app.setRemovedAnnotations`.
 
 Copy pages with `copyPages` from `src/core/copypages.ts`, not with the function of pdf-lib. That one copies the page a
 link leads to a second time, where no viewer finds it, and leaves the names of places behind. With `copyPages`, links
-lead to the pages that are in the file, and what is on a page that isn't in the file stays behind.
+lead to the pages that are in the file, and what is on a page that isn't in the file stays behind. If you load a
+file yourself, call `detachPages` on it first.
 
 pdf-lib writes every object it holds, so taking a page out of the document doesn't take it out of the file. When a page
 is missing, or was replaced by an image of it, `removeLeftovers` runs after the last `finalizeDoc` hook. It takes the
