@@ -37,8 +37,9 @@ the picture is gone. I did that with a copy of a PNG. With Word files it would d
   `electron/main.cjs` takes that folder from `path`, so it needs another way to get it.
 - **Never offer or accept the path of the original.** A Word file can be called `contract.pdf`, and then the first Save would
   offer exactly that file. Offer `contract 2.pdf` then, and let `files:save` refuse the path of the original.
-- Write tests that fail today. It is fine to do this in a pull request of its own. Claude offered to do it first, so look at
-  `main` before you start.
+- Write tests that fail today. Better make this a pull request of its own: people can lose files today, so the fix shouldn't
+  have to wait for the new formats.
+- This part is Carbon's too. The owner decided that on 2027-01-01, and Claude doesn't work on it.
 
 ## How files get in
 

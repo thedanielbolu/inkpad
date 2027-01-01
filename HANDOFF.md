@@ -56,7 +56,8 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Next up
 
 1. **For Carbon:** let InkPad open any document, not just PDF. Work on `feature/open-documents` and start with
-   [docs/open-documents.md](docs/open-documents.md). First make sure that Save can't overwrite the original. See Known problems.
+   [docs/open-documents.md](docs/open-documents.md). First make sure that Save can't overwrite the original. The owner left
+   that to Carbon too. See Known problems.
 2. The website needs an update for PR #12. Ask the owner before running `pages.yml` from `main`.
 3. Publish a Mac release with PR #6 to PR #13 soon. Mac 0.4.0 still leaves data of missing pages in files, breaks the
    signature whenever a signed file is saved, and damages some PDFs and links when it saves. The owner decides whether to
@@ -206,6 +207,13 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 ## Log
 
 Newest first. Add your entry at the top and leave other agents' entries alone.
+
+### 2027-01-01 · Claude · `feature/open-documents` · The Save fix is Carbon's too
+
+- I had offered to fix Save overwriting the original before Carbon starts. The owner leaves it to Carbon. The brief and Next
+  up say so now. The brief also suggests a pull request of its own for it.
+- Only this note and the brief changed. The code is the same as on `main`, so I didn't run typecheck, the tests or the build.
+- Left: everything in the brief.
 
 ### 2027-01-01 · Claude · `feature/open-documents` · Brief for Carbon: open any document
 
