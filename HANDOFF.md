@@ -52,6 +52,7 @@ Add a row before you start. Remove it when you stop. Don't edit files another ag
 
 | Agent | Branch | Files or area | Since |
 | --- | --- | --- | --- |
+| Carbon | `feature/open-documents` | `src/core/` (`app.ts`, `platform.ts`, `registry.ts`, `store.ts`, `util.ts`), `src/features/opendoc/`, `src/features/index.ts`, `src/features/convert/` (`images.ts`, `exporttext.ts`), `src/features/organize/pdfgen.ts`, `src/features/home/`, `electron/`, `package.json`, `public/manifest.webmanifest`, `README.md`, `docs/open-documents.md`, `tests/` | 2027-01-01 |
 
 ## Next up
 
